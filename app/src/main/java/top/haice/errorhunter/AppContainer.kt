@@ -2,13 +2,13 @@ package top.haice.errorhunter
 
 import android.content.Context
 import top.haice.errorhunter.ai.AiConnectionChecker
-import top.haice.errorhunter.ai.AnalyzerChoice
 import top.haice.errorhunter.ai.MockAnalyzer
 import top.haice.errorhunter.ai.MockTocRecognizer
 import top.haice.errorhunter.ai.ProxyQwenAnalyzer
 import top.haice.errorhunter.ai.QuestionAnalyzer
 import top.haice.errorhunter.ai.TocRecognizer
-import top.haice.errorhunter.ai.selectAnalyzer
+import top.haice.errorhunter.platform.AnalyzerChoice
+import top.haice.errorhunter.platform.selectAnalyzer
 import top.haice.errorhunter.data.local.AppDatabase
 import top.haice.errorhunter.data.repository.ErrorHunterRepository
 import top.haice.errorhunter.platform.AiSettingsStore

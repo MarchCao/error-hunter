@@ -2,7 +2,7 @@ package top.haice.errorhunter
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import top.haice.errorhunter.ai.AnalyzerChoice
+import top.haice.errorhunter.platform.AnalyzerChoice
 import top.haice.errorhunter.ai.ProxyHttpException
 import top.haice.errorhunter.ai.mapAnalyzeError
 import top.haice.errorhunter.platform.selectAnalyzer

@@ -48,9 +48,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.haice.errorhunter.ai.AnalyzeImage
 import top.haice.errorhunter.ai.AnalyzeRequest
-import top.haice.errorhunter.ai.AnalyzerChoice
 import top.haice.errorhunter.ai.CandidateNode
 import top.haice.errorhunter.ai.mapAnalyzeError
+import top.haice.errorhunter.platform.AnalyzerChoice
 import top.haice.errorhunter.platform.FileStore
 import top.haice.errorhunter.ui.LocalContainer
 import top.haice.errorhunter.ui.Routes
