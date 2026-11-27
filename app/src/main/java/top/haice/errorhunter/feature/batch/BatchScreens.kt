@@ -138,7 +138,7 @@ fun BatchDetailScreen(navController: NavController, batchId: String) {
                     busy = false
                 }
             },
-            Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "保存中…" else "批量保存") }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { navController.popBackStack() }, Modifier.fillMaxWidth()) { Text("返回") }

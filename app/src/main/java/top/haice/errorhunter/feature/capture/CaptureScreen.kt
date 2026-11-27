@@ -106,7 +106,7 @@ fun CaptureScreen(navController: NavController) {
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
             onClick = { pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         ) { Text("从相册选择") }
         Spacer(Modifier.height(12.dp))
         Text(status)
@@ -220,7 +220,7 @@ fun CaptureScreen(navController: NavController) {
                         }
                     }
                 },
-                Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
             ) { Text(if (analyzing) "分析中…" else "发送给千问分析") }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = {

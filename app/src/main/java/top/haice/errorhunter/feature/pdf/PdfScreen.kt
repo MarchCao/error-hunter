@@ -39,6 +39,7 @@ import top.haice.errorhunter.platform.PdfPrintAdapter
 import top.haice.errorhunter.platform.PdfQuestionSnapshot
 import top.haice.errorhunter.ui.LocalContainer
 import java.io.File
+import kotlinx.coroutines.flow.first
 
 /** S07 PDF 导出：本周待复习 / 未掌握 / 手选；学生版 / 家长版；保存、分享、系统打印。 */
 @Composable
@@ -61,7 +62,7 @@ fun PdfScreen(navController: NavController) {
         val child = repo.getFirstChild()
         childId = child?.id
         if (child != null) {
-            questions = kotlinx.coroutines.flow.first(repo.observeConfirmed(child.id))
+            questions = repo.observeConfirmed(child.id).first()
         }
     }
     val today = repo.today()
@@ -144,7 +145,7 @@ fun PdfScreen(navController: NavController) {
                         else -> chosen
                     }
                     if (filtered.isEmpty()) { status = "所选范围内没有题目。"; busy = false; return@launch }
-                    val nodesById = kotlinx.coroutines.flow.first(repo.observeNodes("math-g5-v1")).associateBy { it.id }
+                    val nodesById = repo.observeNodes("math-g5-v1").first().associateBy { it.id }
                     val snapshots = filtered.map { q ->
                         val summary = repo.getErrorSummary(q.id)
                         val steps = runCatching {
@@ -170,7 +171,7 @@ fun PdfScreen(navController: NavController) {
                     busy = false
                 }
             },
-            Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "生成中…" else "生成 PDF") }
         pdfFile?.let { file ->
             Spacer(Modifier.height(8.dp))

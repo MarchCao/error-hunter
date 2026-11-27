@@ -117,7 +117,7 @@ fun TextbookReaderScreen(navController: NavController, textbookId: String, initi
         }
         Spacer(Modifier.height(8.dp))
         Row {
-            OutlinedTextField(jumpText, { jumpText = it }, { Text("印刷页码") }, Modifier.weight(1f))
+            OutlinedTextField(value = jumpText, onValueChange = { jumpText = it }, label = { Text("印刷页码") }, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = {
                 val printed = jumpText.toIntOrNull()
                 if (printed == null) { status = "请输入数字页码。"; return@OutlinedButton }

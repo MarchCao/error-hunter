@@ -83,15 +83,15 @@ fun TextbookListScreen(navController: NavController) {
         Text("教材管理")
         Text("从本机导入教材 PDF（仅在自有设备上导入真实教材；真实教材文件绝不进 Git、不上传）。导入后可直接阅读。", modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(title, { title = it }, { Text("教材名称") }, Modifier.fillMaxWidth())
-        OutlinedTextField(publisher, { publisher = it }, { Text("出版社") }, Modifier.fillMaxWidth())
-        OutlinedTextField(edition, { edition = it }, { Text("版次") }, Modifier.fillMaxWidth())
-        OutlinedTextField(offsetText, { offsetText = it }, { Text("正文页码偏移量（PDF 页码 = 印刷页码 + 偏移，可为负）") }, Modifier.fillMaxWidth())
+        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("教材名称") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text("出版社") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = edition, onValueChange = { edition = it }, label = { Text("版次") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = offsetText, onValueChange = { offsetText = it }, label = { Text("正文页码偏移量（PDF 页码 = 印刷页码 + 偏移，可为负）") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         Button(
             enabled = !busy,
             onClick = { picker.launch(arrayOf("application/pdf")) },
-            Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "导入中…" else "选择 PDF 导入") }
         status?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(16.dp))

@@ -114,7 +114,7 @@ fun TextbookDetailScreen(navController: NavController, textbookId: String) {
                     tocBusy = false
                 }
             },
-            Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         ) { Text(if (tocBusy) "识别中…" else "识别目录（Mock）") }
         Spacer(Modifier.height(16.dp))
         Text("章节（${chapters.size}）：未映射章节显示“未映射”，不阻塞阅读。")
@@ -124,9 +124,9 @@ fun TextbookDetailScreen(navController: NavController, textbookId: String) {
                 modifier = Modifier.padding(start = 8.dp, top = 4.dp))
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(chapterTitle, { chapterTitle = it }, { Text("新章节标题") }, Modifier.fillMaxWidth())
-        OutlinedTextField(chapterStart, { chapterStart = it }, { Text("起始 PDF 页码") }, Modifier.fillMaxWidth())
-        OutlinedTextField(chapterEnd, { chapterEnd = it }, { Text("结束 PDF 页码（可空）") }, Modifier.fillMaxWidth())
+        OutlinedTextField(value = chapterTitle, onValueChange = { chapterTitle = it }, label = { Text("新章节标题") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = chapterStart, onValueChange = { chapterStart = it }, label = { Text("起始 PDF 页码") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = chapterEnd, onValueChange = { chapterEnd = it }, label = { Text("结束 PDF 页码（可空）") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
             val start = chapterStart.toIntOrNull()
             val end = chapterEnd.toIntOrNull()
@@ -170,8 +170,8 @@ fun TextbookDetailScreen(navController: NavController, textbookId: String) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(mapStart, { mapStart = it }, { Text("映射起始 PDF 页码") }, Modifier.fillMaxWidth())
-        OutlinedTextField(mapEnd, { mapEnd = it }, { Text("映射结束 PDF 页码（可空）") }, Modifier.fillMaxWidth())
+        OutlinedTextField(value = mapStart, onValueChange = { mapStart = it }, label = { Text("映射起始 PDF 页码") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = mapEnd, onValueChange = { mapEnd = it }, label = { Text("映射结束 PDF 页码（可空）") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
             val start = mapStart.toIntOrNull()
             val nid = mapNodeId

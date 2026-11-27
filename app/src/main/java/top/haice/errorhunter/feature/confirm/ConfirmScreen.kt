@@ -105,12 +105,12 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
             Text(if (it < 0.75f) "AI 置信度 ${(it * 100).toInt()}%：较低，请仔细核对。" else "AI 置信度 ${(it * 100).toInt()}%。任何置信度都需家长确认。")
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(stem, { stem = it }, { Text("题干") }, Modifier.fillMaxWidth())
+        OutlinedTextField(value = stem, onValueChange = { stem = it }, label = { Text("题干") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(originalAnswer, { originalAnswer = it }, { Text("原作答（孩子写的答案）") }, Modifier.fillMaxWidth())
-        OutlinedTextField(originalWork, { originalWork = it }, { Text("原作答过程（可空）") }, Modifier.fillMaxWidth())
-        OutlinedTextField(correctAnswer, { correctAnswer = it }, { Text("正确答案") }, Modifier.fillMaxWidth())
-        OutlinedTextField(steps, { steps = it }, { Text("解题步骤（每行一条）") }, Modifier.fillMaxWidth())
+        OutlinedTextField(value = originalAnswer, onValueChange = { originalAnswer = it }, label = { Text("原作答（孩子写的答案）") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = originalWork, onValueChange = { originalWork = it }, label = { Text("原作答过程（可空）") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = correctAnswer, onValueChange = { correctAnswer = it }, label = { Text("正确答案") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = steps, onValueChange = { steps = it }, label = { Text("解题步骤（每行一条）") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { nodeMenu = true }, Modifier.fillMaxWidth()) { Text("知识点：$nodeName") }
         DropdownMenu(expanded = nodeMenu, onDismissRequest = { nodeMenu = false }) {
@@ -126,12 +126,12 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(observedError, { observedError = it }, { Text("观察到的错误") }, Modifier.fillMaxWidth())
-        OutlinedTextField(correctAction, { correctAction = it }, { Text("下次可执行的动作") }, Modifier.fillMaxWidth())
-        OutlinedTextField(tip, { tip = it }, { Text("短提示（≤30 字）") }, Modifier.fillMaxWidth())
-        OutlinedTextField(summaryWhere, { summaryWhere = it }, { Text("错在哪（≤30 字）") }, Modifier.fillMaxWidth())
-        OutlinedTextField(summaryWhy, { summaryWhy = it }, { Text("为什么错（≤30 字）") }, Modifier.fillMaxWidth())
-        OutlinedTextField(summaryNext, { summaryNext = it }, { Text("下次怎么做（≤30 字）") }, Modifier.fillMaxWidth())
+        OutlinedTextField(value = observedError, onValueChange = { observedError = it }, label = { Text("观察到的错误") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = correctAction, onValueChange = { correctAction = it }, label = { Text("下次可执行的动作") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = tip, onValueChange = { tip = it }, label = { Text("短提示（≤30 字）") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = summaryWhere, onValueChange = { summaryWhere = it }, label = { Text("错在哪（≤30 字）") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = summaryWhy, onValueChange = { summaryWhy = it }, label = { Text("为什么错（≤30 字）") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = summaryNext, onValueChange = { summaryNext = it }, label = { Text("下次怎么做（≤30 字）") }, modifier = Modifier.fillMaxWidth())
         error?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(16.dp))
         Button(onClick = {

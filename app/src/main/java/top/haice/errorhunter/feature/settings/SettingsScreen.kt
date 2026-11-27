@@ -98,12 +98,12 @@ fun SettingsScreen(navController: NavController) {
         OutlinedButton(onClick = { navController.navigate(Routes.TEXTBOOKS) }, Modifier.fillMaxWidth()) { Text("教材管理（导入 PDF / 章节映射）") }
         Spacer(Modifier.height(16.dp))
         Text("家长 PIN")
-        OutlinedTextField(oldPin, { if (it.length <= 6 && it.all { c -> c.isDigit() }) oldPin = it },
-            { Text("当前 PIN") }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(value = oldPin, onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) oldPin = it },
+            label = { Text("当前 PIN") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-        OutlinedTextField(newPin, { if (it.length <= 6 && it.all { c -> c.isDigit() }) newPin = it },
-            { Text("新 PIN（4–6 位数字）") }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(value = newPin, onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) newPin = it },
+            label = { Text("新 PIN（4–6 位数字）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
         Button(onClick = {
@@ -118,8 +118,8 @@ fun SettingsScreen(navController: NavController) {
         Text("AI 连接（阿里云百炼代理）")
         Text("当前模式：${if (container.aiSettings.proxyUrl().isNullOrBlank()) "模拟（MockAnalyzer，未联网）" else "真实代理"}")
         Text("本月已用：${"%.2f".format(monthCost)} 元 / 预算 ${AiSettingsStore.MONTHLY_BUDGET_CNY} 元")
-        OutlinedTextField(proxyUrl, { proxyUrl = it }, { Text("代理地址（例如 http://192.168.1.10:8000）") }, Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(proxyToken, { proxyToken = it }, { Text("代理访问令牌（可轮换）") }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(value = proxyUrl, onValueChange = { proxyUrl = it }, label = { Text("代理地址（例如 http://192.168.1.10:8000）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = proxyToken, onValueChange = { proxyToken = it }, label = { Text("代理访问令牌（可轮换）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             visualTransformation = PasswordVisualTransformation())
         Button(onClick = {
             container.aiSettings.save(proxyUrl, proxyToken)
@@ -133,7 +133,7 @@ fun SettingsScreen(navController: NavController) {
         Spacer(Modifier.height(16.dp))
         Text("备份 / 恢复")
         Text("备份为 AES-256-GCM 密码保护归档；备份密码由家长设置，不自动存储；不含 PIN 与代理令牌。")
-        OutlinedTextField(backupPassword, { backupPassword = it }, { Text("备份密码（导出时设置）") }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(value = backupPassword, onValueChange = { backupPassword = it }, label = { Text("备份密码（导出时设置）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             visualTransformation = PasswordVisualTransformation())
         Button(onClick = {
             if (backupPassword.length < 6) { status = "备份密码至少 6 位。"; return@Button }
@@ -144,7 +144,7 @@ fun SettingsScreen(navController: NavController) {
             }
         }, Modifier.fillMaxWidth()) { Text("导出加密备份") }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(restorePassword, { restorePassword = it }, { Text("备份密码（恢复时输入）") }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(value = restorePassword, onValueChange = { restorePassword = it }, label = { Text("备份密码（恢复时输入）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
             visualTransformation = PasswordVisualTransformation())
         OutlinedButton(onClick = { restorePicker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text("选择备份文件并校验") }
         pendingRestore?.let { bytes ->
