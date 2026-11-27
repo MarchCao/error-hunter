@@ -78,13 +78,17 @@
 - **旧数据迁移验证**：Migration 1→2 非破坏性（ADD COLUMN DEFAULT + 新表）；
   `MigrationTest`（sqlite-jdbc，与迁移同源 SQL）覆盖旧题保留、source 默认 manual、
   用量 source 按 model 前缀回填、analysis_result 字段、删题级联、幂等性。
-- **真实千问联调：未完成（BLOCKED——已提交的 Key 被上游判为无效）**。用户
-  2026-11-27 已通过安全通道提交百炼 Key，连接 custom.dashscope 已建立，传输路径
-  已验证通畅（curl + 凭证替身，约 1 秒返回），但两次实测调用均被 DashScope 以
-  `invalid_api_key`（HTTP 401）拒绝。不编造真实分析证据；交付手动录入 + AI
-  配置界面（含连接检测），真实联调列入真机验收清单。若后续提供修正后的 Key，
-  先跑连接器验证脚本（`bin/dashscope_chat.py qwen-turbo`）通过再执行 Q01 的 3 题；
-  国际站 Key 需另注册 `dashscope-intl.aliyuncs.com` 主机。
+- **真实千问联调：未完成（BLOCKED——Key 有效、账号在 qwen-turbo 上限流 429）**。
+  用户 2026-11-27 先提交一把百炼 Key，两次实测均被 DashScope 以
+  `invalid_api_key`（HTTP 401）拒绝；随后新给一把 sk- Key，已验证通过认证，
+  但账号在 qwen-turbo 上触发限流：三次调用全部返回 HTTP 429 `limit_requests`，
+  含一次等待 120 秒后的重试（request_id：b0d7e8af-7168-9c85-8dd7-bbff8b0cf285、
+  9921ee8c-d45d-902f-993a-656c80765b0a、06038b2a-5f3e-9ffa-9cf3-eed46bbaea42）。
+  按限流规则已停止调用，不再重试；待账号配额/限流恢复后重跑。不编造真实分析
+  证据；交付手动录入 + AI 配置界面（含连接检测），真实联调列入真机验收清单。
+  新 Key 仅一次性验证使用、未落盘；用户会把同一把 Key 存进 custom.dashscope
+  连接器，存好后先跑连接器验证脚本（`bin/dashscope_chat.py qwen-turbo`）确认
+  再执行 Q01 的 3 题；国际站 Key 需另注册 `dashscope-intl.aliyuncs.com` 主机。
 - **不造假**：无编造题目、固定测试答案或虚假接口作为真实 AI 接入证据。
 
 ## 测试证据

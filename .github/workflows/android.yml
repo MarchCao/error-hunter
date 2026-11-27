@@ -74,19 +74,32 @@ jobs:
 
   emulator:
     # 只在 PR 上跑（候选验证；直接推分支时 PR 事件同样会触发，不会漏跑）。
-    # Linux runner 无 KVM（action 报告硬件加速不可用，模拟器以 -accel off 启动
-    # 即报错拒绝运行），故用 ANDROID_I_WANT_MY_TCG=yes 强制 TCG 软模拟；
-    # 代价是启动与运行较慢，boot timeout 与任务超时相应放宽。
-    # 若 TCG 仍不稳定，改走 macOS runner（HVF 加速，但分钟按 10 倍计费）。
+    # - API 24 在 ubuntu-latest 上跑，Linux runner 无 KVM，用 ANDROID_I_WANT_MY_TCG=yes
+    #   强制 TCG 软模拟（run 46008290865：API 24 正常启动；API 34 在 TCG 下 1200 秒
+    #   内未完成启动，boot 超时，故 API 34 改走 macOS runner 的 HVF 硬件加速）。
+    # - macOS runner 分钟按 10 倍计费（约 15 分钟任务 ≈ 150 计费分钟），已在 QA 报告
+    #   与最终汇报中说明成本影响；API 34 在 macOS arm64 上须用 arm64-v8a 镜像。
+    # - 失败必须传播：android-emulator-runner 把 script 按行拆成多个 sh -c 执行，
+    #   跨行 shell 变量不保留（run 46008290865：API 24 任务 compileDebugAndroidTestKotlin
+    #   FAILED、BUILD FAILED，exit $TEST_EXIT 在新 shell 里展开为空→ exit 0，
+    #   任务被误标 success）。因此整段脚本必须写在一行内，TEST_EXIT 才生效。
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      ANDROID_I_WANT_MY_TCG: 'yes'
     strategy:
       fail-fast: false
       matrix:
-        api: [24, 34]
+        include:
+          - api: 24
+            os: ubuntu-latest
+            arch: x86_64
+            tcg: 'yes'
+          - api: 34
+            os: macos-latest
+            arch: arm64-v8a
+            tcg: ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      ANDROID_I_WANT_MY_TCG: ${{ matrix.tcg }}
     steps:
       - uses: actions/checkout@v4
       - name: Set up JDK 17
@@ -102,15 +115,11 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
-          arch: x86_64
+          arch: ${{ matrix.arch }}
           disable-animations: true
           emulator-boot-timeout: 1200
           emulator-options: -no-snapshot-save -no-window -no-audio
-          script: |
-            ./gradlew connectedDebugAndroidTest --stacktrace; TEST_EXIT=$?
-            mkdir -p qa-screenshots
-            adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true
-            exit $TEST_EXIT
+          script: ./gradlew connectedDebugAndroidTest --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       - name: Upload instrumented test reports
         if: always()
         uses: actions/upload-artifact@v4

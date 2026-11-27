@@ -86,5 +86,10 @@ dependencies {
     // 否则解析为 androidx.compose.ui:ui-test-junit4:（空版本）而失败。
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    // ui-test-junit4 只含 junit4 规则；onNodeWithText/onAllNodesWithText/assertDoesNotExist
+    // 等在 ui-test artifact，asAndroidBitmap 在 ui-graphics artifact——须显式声明，
+    // 否则 compileDebugAndroidTestKotlin 报 Unresolved reference（run 46008290865）。
+    androidTestImplementation(libs.androidx.compose.ui.test)
+    androidTestImplementation(libs.androidx.compose.ui.graphics)
     debugImplementation(libs.androidx.compose.ui.tooling.preview)
 }
