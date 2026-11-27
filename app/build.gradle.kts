@@ -77,6 +77,10 @@ dependencies {
     testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    // ui-test-junit4 在 version catalog 中无版本号、依赖 BOM 对齐；BOM 的 platform
+    // 约束默认只进 implementation 配置，须在 androidTestImplementation 再声明一次，
+    // 否则解析为 androidx.compose.ui:ui-test-junit4:（空版本）而失败。
+    androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling.preview)
 }
