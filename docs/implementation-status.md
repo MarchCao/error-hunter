@@ -121,13 +121,30 @@ minSdk 24 / compileSdk=targetSdk=34。
   MockAnalyzerTest 与代理 `test_analyze_mock_returns_example` / Q01
   `test_mock_response_is_labeled_mock` 均断言该结果。
 
-### V0.2 候选包（commit 8b69137，CI run 46002969873）
+### V0.2 候选包（commit 7b75f39，CI run 46008280664 / 46008290865）
 
-- run 46002969873 ✅ 成功：assembleDebug 成功，单元测试 **39/39**（V0.1 29 个 +
-  新增 MigrationTest + AiGateTest 10 个）。
-- APK：`app-debug.apk` 10,646,344 字节，
-  SHA-256 `f0b81abe489281b1647c9f6da7558c7ca14c63ea1a343473206c5095f91e35a8`。
-  未发布到任何网站；版本化保存见 QA 报告（不覆盖现有 app-debug.apk）。
+- run 46008280664（push）与 46008290865（PR）build ✅ 成功：assembleDebug 成功，
+  JVM 单测 **44/44**（0 失败），Lint 0 错误。APK：`error-hunter-v0.2-7b75f39.apk`
+  11,488,367 字节，SHA-256
+  `0bbebfc6537360b589a9b42aab8b6815be8bb5e9eefe0caef9bf1544dcbfdc45`
+  （PR 轮 artifact；push 轮同 commit APK 内容等价，仅 dex 差 4 字节，
+  SHA-256 `a20de11626656458f7dac6912879c0da98b96005b5dc2b24affc60a40581397a`）。
+  本地 `~/workspace/wrong-question-hunter/error-hunter-APK-v0.2/`。未发布到任何网站；
+  不覆盖现有 app-debug.apk。
+- 上一候选（commit 8b69137，run 46002969873）：assembleDebug 成功，单元测试 39/39；
+  APK 10,646,344 字节，SHA-256
+  `f0b81abe489281b1647c9f6da7558c7ca14c63ea1a343473206c5095f91e35a8`。
+- run 46008290865 模拟器任务：**API 24 任务“success”是假绿**——
+  `compileDebugAndroidTestKotlin` FAILED（3 处未解析引用）、BUILD FAILED，
+  但任务结论 success（工作流 script 按行拆成多个 sh -c，`exit $TEST_EXIT`
+  在新 shell 展开为空→exit 0，失败被吞掉）。**API 34 任务失败**：TCG 下
+  1200 秒内未完成启动（`Timeout waiting for emulator to boot`）。
+  仪器测试在本轮从未真正执行，A01–A04/T01 不得以本轮为准。
+  修复已在 commit d843298（见下），新轮 PR run 46014921637 / push run
+  46014915008 在跑；2026-11-27 14:22 UTC 起 gh CLI 轮询触发 GitHub API
+  限流（403 rate limit），已按硬停规则停止查询，待限流恢复后由主代理或
+  后续执行核对新轮结果。QA 报告草稿在 `docs/qa/`（候选 SHA 待新轮绿后
+  改名定稿）。
 
 ### 阶段 1–4（已实现，见 CHANGELOG-V0.2.md）
 
@@ -165,7 +182,13 @@ minSdk 24 / compileSdk=targetSdk=34。
   dashscope.aliyuncs.com 会超时，验证脚本走 curl，不要改回 urllib。
 - A01–A04 / T01 仪器测试：`app/src/androidTest/`（A01 拍照流、A02 异常处理、
   A03 学生隔离与 PIN、A04 PDF 与截图、T01 教材导入），模拟器 API 24 与 34
-  矩阵跑 `connectedDebugAndroidTest`；截图拉取为附件。
+  跑 `connectedDebugAndroidTest`；截图拉取为附件。
+  状态：run 46008290865 仪器测试未执行（编译失败，见候选包一节）；修复在
+  commit d843298——androidTest 显式声明 `ui-test`/`ui-graphics` 依赖
+  （BOM 对齐）并补 A04 的 `asAndroidBitmap` import；工作流脚本改为单行
+  （失败正常传播）；API 34 改走 macOS runner（HVF 硬件加速，arm64-v8a
+  镜像），API 24 继续 ubuntu + TCG。**macOS 分钟按 10 倍计费**（约 15 分钟
+  任务 ≈ 150 计费分钟），已记入 QA 报告 §8 与最终汇报。
 - A01 加固：相机/相册启动无对应应用时接住 ActivityNotFoundException 给提示，不崩溃。
 
 ## 待家长确认事项（V0.2 补充）
@@ -193,6 +216,8 @@ minSdk 24 / compileSdk=targetSdk=34。
 | `gh run download 45991004826 --name error-hunter-debug-apk` | 已取回 APK（见上），SHA-256 已核对，zip 完整 |
 | `cd proxy && .venv/bin/python -m pytest test_proxy.py -q` | **20 passed**（2026-11-27，本地；Q01 契约测试后） |
 | `./gradlew assembleDebug testDebugUnitTest`（Actions，v0.2） | **已通过**：run 46002969873，单元测试 39/39 |
+| `./gradlew assembleDebug testDebugUnitTest lintDebug`（Actions，v0.2） | **已通过**：run 46008280664 / 46008290865 build，JVM 单测 **44/44**，Lint 0 错误；APK SHA-256 见候选包一节 |
+| `connectedDebugAndroidTest`（模拟器 API 24/34，v0.2） | **未通过**：run 46008290865——API 24 编译失败且被误标 success，API 34 TCG 启动超时；修复在 commit d843298，新轮 run 46014921637（PR）/ 46014915008（push）在跑，待限流恢复后核对 |
 
 ## 待家长确认事项
 

@@ -93,10 +93,21 @@
 
 ## 测试证据
 
-- 代理：`proxy/.venv/bin/python -m pytest test_proxy.py -v` —— **10 passed**（本地实测，
-  2026-11-27；含新增无 Key 503、health key_configured、validate_toc 好坏用例）。
-- Android：GitHub Actions `v0.2` 分支，`./gradlew assembleDebug testDebugUnitTest`，
-  见 implementation-status.md 的 CI 记录（run 号与测试数以该文件为准）。
+- 代理：`proxy/.venv/bin/python -m pytest test_proxy.py -q` —— **20 passed**
+  （本地实测，2026-11-27；含 Q01 契约：错误令牌 401、预算归零 429、节点白名单
+  与结构校验、Mock 打标、上游替身直通/非 JSON/500/超时、无 Key 503 不回退）。
+- Android：GitHub Actions `v0.2` 分支，`./gradlew assembleDebug testDebugUnitTest
+  lintDebug`，见 implementation-status.md 的 CI 记录（run 号与测试数以该文件为准）。
+  当前候选 commit 7b75f39：run 46008280664 / 46008290865 build ✅，JVM 单测
+  **44/44**，Lint 0 错误；APK 11,488,367 字节，SHA-256
+  `0bbebfc6537360b589a9b42aab8b6815be8bb5e9eefe0caef9bf1544dcbfdc45`。
+- 模拟器（进行中）：run 46008290865——API 24 任务 `compileDebugAndroidTestKotlin`
+  FAILED（`ui-test`/`ui-graphics` 依赖未显式声明 + A04 缺 import）且被工作流
+  脚本缺陷误标 success（失败被吞掉，见 implementation-status.md）；API 34 在
+  TCG 下 1200 秒内未完成启动。仪器测试本轮未执行。修复在 commit d843298
+  （显式声明测试依赖、单行脚本、API 34 改走 macOS/HVF），新轮
+  run 46014921637（PR）/ 46014915008（push）在跑；2026-11-27 14:22 UTC 起
+  gh CLI 轮询触发 GitHub API 限流（403），已硬停查询，待限流恢复后核对新轮结果。
 - 过程说明：阶段 1 首轮 CI（run 46001295516）因 `AnalyzerChoice` 导入包名写错
   （定义在 platform，误从 ai 包导入）编译失败，已修复；第二轮（run 46001854311）
   因底部导航图标 `Book/CameraAlt/School` 属于未引入的 material-icons-extended
@@ -107,7 +118,9 @@
 ## 已知缺陷
 
 - 拍照闪退根因无真机 Logcat 佐证，须真机复核（见真机验收清单）。
-- 真实千问联调未完成（待 Key + 真机）；代理真实 TOC 调用未实测（无 Key）。
+- 真实千问联调未完成（BLOCKED——Key 有效、账号在 qwen-turbo 上限流 429，待配额恢复后重跑）；代理真实 TOC 调用未实测（无 Key）。
+- 仪器测试（A01–A04/T01）尚未在模拟器上跑通：run 46008290865 编译失败 + API 34 TCG 启动超时；修复在 commit d843298，新轮在跑，待限流恢复后核对。
+- API 34 模拟器改走 macOS runner（HVF），分钟按 10 倍计费（约 15 分钟任务 ≈ 150 计费分钟）。
 - Room schema 导出目录 `app/schemas` 需一次成功构建后生成。
 - 备份恢复：快照含全部实体与教材三表，但教材 PDF 文件本体不在快照 JSON 内
   （V0.1 已知问题，未改）。
