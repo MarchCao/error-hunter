@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -168,13 +169,14 @@ fun CaptureScreen(navController: NavController) {
     }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = EhPagePadding),
     ) {
-        Text("拍照 / 导入错题")
-        Spacer(Modifier.height(8.dp))
-        Text("提示：请检查题图是否含正确答案、错误作答或老师批注；可用“遮挡”涂黑答案/批注，或另存一张干净题图。几何题不可缺失干净题图。")
-        Spacer(Modifier.height(8.dp))
-        Text(aiHint)
+        ScreenTitle("拍照 / 导入错题")
+        EhCard {
+            Text("提示：请检查题图是否含正确答案、错误作答或老师批注；可用“遮挡”涂黑答案/批注，或另存一张干净题图。几何题不可缺失干净题图。", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(aiHint, style = MaterialTheme.typography.bodyMedium, color = EhColors.TextSecondary)
+        }
         Spacer(Modifier.height(12.dp))
         Button(onClick = {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {

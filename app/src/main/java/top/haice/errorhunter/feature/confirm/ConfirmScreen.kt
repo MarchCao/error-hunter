@@ -2,12 +2,14 @@ package top.haice.errorhunter.feature.confirm
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
@@ -28,7 +30,13 @@ import top.haice.errorhunter.ai.Analysis
 import top.haice.errorhunter.ai.ErrorTypes
 import top.haice.errorhunter.data.local.KnowledgeNodeEntity
 import top.haice.errorhunter.data.local.QuestionEntity
+import top.haice.errorhunter.ui.EhCard
+import top.haice.errorhunter.ui.EhErrorState
+import top.haice.errorhunter.ui.EhLoadingState
+import top.haice.errorhunter.ui.EhPagePadding
+import top.haice.errorhunter.ui.EhSectionTitle
 import top.haice.errorhunter.ui.LocalContainer
+import top.haice.errorhunter.ui.ScreenTitle
 
 /** S04 分析确认：对照原图编辑题干、原作答、答案、错点、知识点；可暂存草稿。 */
 @Composable
@@ -58,6 +66,8 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
     var nodeMenu by remember { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
+    // V0.2：默认以可读卡片展示分析结果，仅点击“编辑”时显示表单。
+    var editing by remember { mutableStateOf(false) }
 
     LaunchedEffect(questionId) {
         val q = repo.getQuestion(questionId)
@@ -93,19 +103,19 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
     }
 
     if (!loaded) {
-        Column(Modifier.padding(16.dp)) { Text("正在加载…") }
+        EhLoadingState("正在加载分析结果…")
         return
     }
     val q = question
     if (q == null) {
-        Column(Modifier.padding(16.dp)) { Text("题目不存在。") }
+        EhErrorState("题目不存在。") { navController.popBackStack() }
         return
     }
     val nodeName = leaves.firstOrNull { it.id == nodeId }?.name ?: "未选择"
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = EhPagePadding),
     ) {
-        Text("确认错题（第 ${q.displayNo} 题）")
+        ScreenTitle("确认错题（第 ${q.displayNo} 题）")
         if (analysisSource == "mock") {
             Spacer(Modifier.height(8.dp))
             Text("模拟数据：本次分析未调用真实千问，仅用于测试流程；可删除后重新用真实 AI 分析。")
@@ -115,6 +125,61 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
             Text(if (it < 0.75f) "AI 置信度 ${(it * 100).toInt()}%：较低，请仔细核对。" else "AI 置信度 ${(it * 100).toInt()}%。任何置信度都需家长确认。")
         }
         Spacer(Modifier.height(12.dp))
+        if (!editing) {
+            // 可读卡片：识别结果、正确答案、知识点、错点总结。
+            EhCard {
+                EhSectionTitle("识别结果")
+                Spacer(Modifier.height(8.dp))
+                Text(stem.ifBlank { "（未识别出题干）" }, style = MaterialTheme.typography.bodyLarge)
+                if (originalAnswer.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("孩子原答案：$originalAnswer", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (originalWork.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("原作答过程：$originalWork", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            EhCard {
+                EhSectionTitle("正确答案")
+                Spacer(Modifier.height(8.dp))
+                Text(correctAnswer.ifBlank { "（待填写）" }, style = MaterialTheme.typography.bodyLarge)
+                if (steps.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(steps, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            EhCard {
+                EhSectionTitle("知识点与错点")
+                Spacer(Modifier.height(8.dp))
+                Text("知识点：$nodeName", style = MaterialTheme.typography.bodyMedium)
+                Text("错点类型：${ErrorTypes.LABELS[errorType]}", style = MaterialTheme.typography.bodyMedium)
+                if (observedError.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("观察到的错误：$observedError", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (correctAction.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("下次注意：$correctAction", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (tip.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("提示：$tip", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (summaryWhere.isNotBlank() || summaryWhy.isNotBlank() || summaryNext.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("错在哪：${summaryWhere.ifBlank { "—" }}", style = MaterialTheme.typography.bodyMedium)
+                    Text("为什么错：${summaryWhy.ifBlank { "—" }}", style = MaterialTheme.typography.bodyMedium)
+                    Text("下次怎么做：${summaryNext.ifBlank { "—" }}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = { editing = true }, Modifier.fillMaxWidth()) { Text("编辑分析结果") }
+            Spacer(Modifier.height(12.dp))
+        }
+        if (editing) {
         OutlinedTextField(value = stem, onValueChange = { stem = it }, label = { Text("题干") }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(value = originalAnswer, onValueChange = { originalAnswer = it }, label = { Text("原作答（孩子写的答案）") }, modifier = Modifier.fillMaxWidth())
@@ -142,6 +207,9 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
         OutlinedTextField(value = summaryWhere, onValueChange = { summaryWhere = it }, label = { Text("错在哪（≤30 字）") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = summaryWhy, onValueChange = { summaryWhy = it }, label = { Text("为什么错（≤30 字）") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = summaryNext, onValueChange = { summaryNext = it }, label = { Text("下次怎么做（≤30 字）") }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { editing = false }, Modifier.fillMaxWidth()) { Text("完成编辑（返回卡片查看）") }
+        }
         error?.let { Text(it, modifier = Modifier.padding(top = 8.dp)) }
         Spacer(Modifier.height(16.dp))
         Button(onClick = {

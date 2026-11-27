@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -60,9 +60,9 @@ private data class BottomTab(val route: String, val label: String, val icon: Ima
 
 private val BottomTabs = listOf(
     BottomTab(Routes.PARENT_HOME, "首页", Icons.Filled.Home),
-    BottomTab(Routes.LIBRARY, "错题本", Icons.Filled.Book),
-    BottomTab(Routes.CAPTURE, "拍照", Icons.Filled.CameraAlt),
-    BottomTab(Routes.REVIEW_HOME, "复习", Icons.Filled.School),
+    BottomTab(Routes.LIBRARY, "错题本", Icons.Filled.List),
+    BottomTab(Routes.CAPTURE, "拍照", Icons.Filled.AddCircle),
+    BottomTab(Routes.REVIEW_HOME, "复习", Icons.Filled.Refresh),
     BottomTab(Routes.SETTINGS, "我的", Icons.Filled.Person),
 )
 
