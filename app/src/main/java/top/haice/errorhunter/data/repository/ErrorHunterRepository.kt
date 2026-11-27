@@ -153,6 +153,25 @@ class ErrorHunterRepository(private val db: AppDatabase) {
         }
     }
 
+    /** 分析成功后，把 AI 转录的原作答写回首条作答证据（不覆盖图片与时间）。 */
+    suspend fun updateAttemptEvidence(questionId: String, originalAnswer: String?, originalWork: String?) {
+        val first = db.questionAttemptDao().getByQuestion(questionId).firstOrNull() ?: return
+        db.questionAttemptDao().update(first.copy(originalAnswer = originalAnswer, originalWork = originalWork))
+    }
+
+    suspend fun setQuestionStatus(questionId: String, status: String) {
+        val q = db.questionDao().getById(questionId) ?: return
+        db.questionDao().update(q.copy(status = status, updatedAt = System.currentTimeMillis()))
+    }
+
+    /** 设计书 §4.1：重启时未完成 ANALYZING 回 DRAFT，并保留图片。 */
+    suspend fun resetStaleAnalyzing() {
+        // Room 无批量按状态查询时，用全部草稿扫描（数据量小，家庭自用可接受）
+        db.questionDao().getAll()
+            .filter { it.status == "ANALYZING" }
+            .forEach { q -> db.questionDao().update(q.copy(status = "DRAFT", updatedAt = System.currentTimeMillis())) }
+    }
+
     suspend fun updateDraft(questionId: String, mutate: (QuestionEntity) -> QuestionEntity) {
         val q = db.questionDao().getById(questionId) ?: return
         db.questionDao().update(mutate(q).copy(updatedAt = System.currentTimeMillis()))

@@ -51,6 +51,7 @@ fun PdfScreen(navController: NavController) {
     var scopeSel by remember { mutableStateOf("due") } // due / unmastered / all
     var edition by remember { mutableStateOf(PdfExporter.Edition.STUDENT) }
     var hideNodes by remember { mutableStateOf(false) }
+    var showTextbookRef by remember { mutableStateOf(false) }
     val picked = remember { mutableStateMapOf<String, Boolean>() }
     var status by remember { mutableStateOf<String?>(null) }
     var pdfFile by remember { mutableStateOf<File?>(null) }
@@ -108,6 +109,10 @@ fun PdfScreen(navController: NavController) {
                 Checkbox(checked = hideNodes, onCheckedChange = { hideNodes = it })
                 Text("隐藏知识点名称（减少提示）")
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = showTextbookRef, onCheckedChange = { showTextbookRef = it })
+                Text("在学生版显示教材章节名（默认不显示）")
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text("选题（${scoped.size} 题，默认全选）：")
@@ -145,13 +150,18 @@ fun PdfScreen(navController: NavController) {
                         val steps = runCatching {
                             Json.decodeFromString<List<String>>(q.solutionStepsJson)
                         }.getOrDefault(emptyList())
+                        val textbookRef = q.primaryNodeId?.let { nid ->
+                            repo.getTextbookJumps(nid).joinToString("；") { j ->
+                                "${j.textbookTitle}${j.chapterTitle?.let { "·$it" } ?: ""}·第 ${j.startPrintedPage} 页"
+                            }.ifBlank { null }
+                        }
                         PdfQuestionSnapshot(q.displayNo, q.stemText, q.correctAnswer, steps,
                             summary?.errorType ?: "UNKNOWN", summary?.observedError, summary?.correctAction,
-                            q.primaryNodeId?.let { nodesById[it]?.name } ?: "未分类", q.cleanImagePath)
+                            q.primaryNodeId?.let { nodesById[it]?.name } ?: "未分类", q.cleanImagePath, textbookRef)
                     }.sortedWith(compareBy({ it.nodeName }, { it.displayNo }))
                     val batch = repo.createBatch(cid, filtered.map { it.id },
                         Json.encodeToString(mapOf("scope" to scopeSel, "edition" to edition.name)))
-                    val file = container.pdfExporter.export(batch.batchNo, edition, snapshots, hideNodes)
+                    val file = container.pdfExporter.export(batch.batchNo, edition, snapshots, hideNodes, showTextbookRef)
                     pdfFile = file
                     repo.setBatchPdfPaths(batch.id,
                         if (edition == PdfExporter.Edition.STUDENT) "pdf/${file.name}" else null,

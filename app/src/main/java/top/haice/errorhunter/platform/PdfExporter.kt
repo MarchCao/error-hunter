@@ -28,6 +28,8 @@ data class PdfQuestionSnapshot(
     val correctAction: String?,
     val nodeName: String,
     val cleanImagePath: String?,
+    /** 教材章节及印刷页码（补充规格 §7，M3）：有映射才显示。 */
+    val textbookRef: String? = null,
 )
 
 /**
@@ -47,6 +49,7 @@ class PdfExporter(private val context: Context) {
         edition: Edition,
         questions: List<PdfQuestionSnapshot>,
         hideNodeNames: Boolean = false,
+        showTextbookRefInStudent: Boolean = false,
     ): File = withContext(Dispatchers.IO) {
         val doc = PdfDocument()
         val pageWidth = 595
@@ -134,6 +137,10 @@ class PdfExporter(private val context: Context) {
                         y += h + 8
                     }
                 }
+            }
+            // 教材章节及印刷页码（补充规格 §7）：家长版有映射即显示；学生版默认不显示，家长导出时可 opt-in
+            if (q.textbookRef != null && (edition == Edition.PARENT || showTextbookRefInStudent)) {
+                drawText("教材：${q.textbookRef}", textPaint)
             }
             if (edition == Edition.PARENT) {
                 q.correctAnswer?.let { drawText("正确答案：$it", textPaint) }

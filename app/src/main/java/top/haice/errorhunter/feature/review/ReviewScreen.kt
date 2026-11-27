@@ -39,6 +39,7 @@ fun ReviewScreen(navController: NavController, questionId: String) {
     var question by remember { mutableStateOf<QuestionEntity?>(null) }
     var summary by remember { mutableStateOf<ErrorSummaryEntity?>(null) }
     var state by remember { mutableStateOf<ReviewStateEntity?>(null) }
+    var jumps by remember { mutableStateOf<List<top.haice.errorhunter.domain.textbook.TextbookJump>>(emptyList()) }
     var hintShown by remember { mutableStateOf(false) }
     var answerShown by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
@@ -48,6 +49,7 @@ fun ReviewScreen(navController: NavController, questionId: String) {
         question = repo.getQuestion(questionId)
         summary = repo.getErrorSummary(questionId)
         state = repo.getReviewState(questionId)
+        jumps = question?.primaryNodeId?.let { repo.getTextbookJumps(it) } ?: emptyList()
     }
     val q = question
     if (q == null) {
@@ -78,6 +80,17 @@ fun ReviewScreen(navController: NavController, questionId: String) {
             Spacer(Modifier.height(8.dp))
             container.fileStore.resolve(rel).toImageBitmap()?.let { bmp ->
                 Image(bmp, contentDescription = "题图", modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (jumps.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("相关教材：")
+            jumps.forEach { j ->
+                OutlinedButton(
+                    onClick = { navController.navigate("textbook_reader/${j.textbookId}?page=${j.startPdfPage}") },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("${j.textbookTitle} · ${j.chapterTitle ?: "整本"} · 第 ${j.startPrintedPage} 页") }
+                Spacer(Modifier.height(6.dp))
             }
         }
         if (!done) {

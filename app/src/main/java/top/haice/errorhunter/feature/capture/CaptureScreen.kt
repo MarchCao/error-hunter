@@ -170,6 +170,22 @@ fun CaptureScreen(navController: NavController) {
                     scope.launch {
                         val child = repo.getFirstChild()
                         if (child == null) { status = "请先完成初次配置。"; analyzing = false; return@launch }
+                        // 预算预检（仅真实代理调用；Mock 不计费）：超限阻止新分析，手工录入仍可用
+                        val usingProxy = container.aiSettings.proxyUrl()?.isNotBlank() == true
+                        if (usingProxy && repo.monthCostSoFar() >= top.haice.errorhunter.platform.AiSettingsStore.MONTHLY_BUDGET_CNY) {
+                            status = "本月 AI 预算已用完（10 元），本次不发送分析。可改用手动录入。"
+                            analyzing = false
+                            return@launch
+                        }
+                        // 草稿状态机：先建 DRAFT → ANALYZING；成功后 NEED_CONFIRM，失败/取消回 DRAFT
+                        val draft0 = repo.createDraft(
+                            childId = child.id, stemText = "",
+                            answerType = "UNKNOWN", correctAnswer = null,
+                            primaryNodeId = null,
+                            imagePaths = listOf(p.relativePath), imageHashes = listOf(p.sha256),
+                            originalAnswer = null, originalWork = null,
+                        )
+                        repo.setQuestionStatus(draft0.id, "ANALYZING")
                         // 判重：同图 SHA-256
                         repo.findDuplicateByImage(child.id, p.sha256)?.let { old ->
                             status = "疑似重复：第 ${old.displayNo} 题已存在相同图片（${old.stemText.take(20)}）。可继续新建，或去错题库查看旧题。"
@@ -186,18 +202,20 @@ fun CaptureScreen(navController: NavController) {
                         val result = container.analyzer().analyze(req)
                         result.onSuccess { resp ->
                             container.lastAnalysis = resp.analysis
-                            val draft = repo.createDraft(
-                                childId = child.id, stemText = resp.analysis.stemText,
-                                answerType = resp.analysis.answerType, correctAnswer = resp.analysis.correctAnswer,
-                                primaryNodeId = resp.analysis.primaryNodeId,
-                                imagePaths = listOf(p.relativePath), imageHashes = listOf(p.sha256),
-                                originalAnswer = resp.analysis.originalAnswer, originalWork = resp.analysis.originalWork,
-                            )
+                            repo.updateDraft(draft0.id) {
+                                it.copy(stemText = resp.analysis.stemText,
+                                    answerType = resp.analysis.answerType,
+                                    correctAnswer = resp.analysis.correctAnswer,
+                                    primaryNodeId = resp.analysis.primaryNodeId)
+                            }
+                            repo.updateAttemptEvidence(draft0.id, resp.analysis.originalAnswer, resp.analysis.originalWork)
+                            repo.setQuestionStatus(draft0.id, "NEED_CONFIRM")
                             repo.recordUsage(resp.requestId, resp.model, "OK", resp.usage.inputTokens, resp.usage.outputTokens, resp.usage.estimatedCostCny)
                             analyzing = false
-                            navController.navigate(Routes.confirm(draft.id))
+                            navController.navigate(Routes.confirm(draft0.id))
                         }.onFailure { e ->
-                            status = "分析失败：${e.message}。可改用手动录入。"
+                            repo.setQuestionStatus(draft0.id, "DRAFT")
+                            status = "分析失败：${e.message}。草稿已保留，可改用手动录入。"
                             analyzing = false
                         }
                     }

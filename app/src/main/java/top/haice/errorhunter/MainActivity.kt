@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
                     var showPinDialog by remember { mutableStateOf(false) }
 
                     androidx.compose.runtime.LaunchedEffect(Unit) {
+                        container.repository.resetStaleAnalyzing()
                         val child = container.repository.getFirstChild()
                         boot = if (child == null) Boot.NeedsOnboarding else Boot.Ready
                     }

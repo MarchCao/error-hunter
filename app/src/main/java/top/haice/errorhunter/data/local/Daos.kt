@@ -91,6 +91,9 @@ interface QuestionAttemptDao {
     @Query("SELECT * FROM question_attempt WHERE questionId = :questionId ORDER BY capturedAt ASC")
     suspend fun getByQuestion(questionId: String): List<QuestionAttemptEntity>
 
+    @Update
+    suspend fun update(attempt: QuestionAttemptEntity)
+
     @Query("SELECT * FROM question_attempt WHERE imageHashesJson LIKE '%' || :hash || '%'")
     suspend fun findByImageHash(hash: String): List<QuestionAttemptEntity>
 
