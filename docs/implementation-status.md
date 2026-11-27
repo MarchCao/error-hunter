@@ -19,17 +19,18 @@
   授权后执行：`git checkout ci-workflow && git push origin ci-workflow:main`（或 `git cherry-pick` workflow 提交到 main 再推），随后 `gh run watch` 跟踪构建。
   工作流提交已保存在本地分支 `ci-workflow`（commit ea4df5f，内容与 `~/dl/workflow-pending/android.yml` 一致）；`main` 分支已推送全部代码（不含 workflow 文件）；CI 尚未跑过（`gh run list` 为空）。
 
-## 锁定版本（以 Actions 实际构建为准，待 CI 验证）
+## 锁定版本（CI run 45991004826 已验证通过）
 
 AGP 8.5.2 / Kotlin 1.9.24 / Gradle 8.7 / Compose BOM 2024.06.00（compiler 1.5.14）/
-Room 2.6.1 / Navigation Compose 2.7.7 / minSdk 24 / compileSdk=targetSdk=34。
+Room 2.6.1 / Navigation Compose 2.7.7 / kotlinx-serialization 1.6.3 /
+minSdk 24 / compileSdk=targetSdk=34。
 
 ## M0 技术验证
 
 | 项 | 状态 |
 |---|---|
 | 项目骨架（单模块、version catalog、Gradle Wrapper） | 已实现 |
-| 空 Compose APP 可编译 | 未实测（待 CI） |
+| 空 Compose APP 可编译 | 已实测通过（CI run 45991004826，见下） |
 | 模拟拍照/PDF/Room | 已实现（代码层）；真机未实测 |
 | 百炼接口核查 | 未实测（无凭据；代理为 Mock 模式） |
 
@@ -48,7 +49,7 @@ Room 2.6.1 / Navigation Compose 2.7.7 / minSdk 24 / compileSdk=targetSdk=34。
 | S07 学生版 PDF 导出（PdfDocument+Canvas，A4、无答案、无原错图、按节点分组、SAF 保存 + FileProvider 分享 + 系统打印） | 已实现 |
 | 手动录入（无网可用） | 已实现 |
 | MockAnalyzer 与 ProxyQwenAnalyzer 同接口；代理契约 POST /v1/analyze；proxy/ FastAPI 骨架 + .env.example + 部署说明 + 健康检查 | 已实现 |
-| `./gradlew assembleDebug` / `testDebugUnitTest` | 未实测（待 CI；workflow scope 阻塞中） |
+| `./gradlew assembleDebug` / `testDebugUnitTest` | 已实测通过：assembleDebug 成功，单元测试 29/29（CI run 45991004826） |
 | JVM 单元测试（ReviewEngine/哈希/知识树/Mock 分析/教材页码/TOC 校验/备份加解密） | 已实现；待 CI 运行 |
 | 代理测试 `pytest test_proxy.py` | **已实测：6 passed**（2026-11-27 本地 venv：`python -m pytest test_proxy.py -v`，0.54s） |
 | 离线录入一题、归类、打印无答案练习卷；重启后数据保留 | 未实测（无真机/模拟器） |
@@ -89,13 +90,24 @@ Room 2.6.1 / Navigation Compose 2.7.7 / minSdk 24 / compileSdk=targetSdk=34。
 
 安全备份恢复（导出/恢复已实现，跨安装恢复测试未做）、删除（已实现）、真机测试、隐私检查、教材人工核对、20 道作业质量评估：均未实测/待家长确认。
 
+## CI 修复记录（2026-11-27）
+
+- run 45989118249（失败）：`android-actions/setup-android@v3` 在 cmdline-tools 16.0 下尝试安装已下架的 `tools` 包，sdkmanager exit 1。修复：删除该步骤，改用 ubuntu-latest runner 自带 Android SDK（commit 6bf277c）。
+- run 45989255692（失败，编译错误 125 处）：根因三类，分三批修复（commits 46bb168 / 9fedbcc / 73434bd）：
+  1. kotlinx-serialization 1.7.1 要求 Kotlin ≥ 2.0.0-RC1，与锁定的 Kotlin 1.9.24 冲突。决策：serialization 降到 1.6.3，保持 Kotlin 1.9.24 + Compose compiler 1.5.14 + BOM 2024.06.00 + KSP 1.9.24-1.0.20 整套不变（改动最小）；retrofit 转换器 1.0.0 要求 serialization 1.6.x，1.6.3 满足。升级 Kotlin 到 2.0.21 会连带改 Compose compiler/BOM/KSP，波及面大，不采纳。理由见 docs/ADR.md ADR-CI-01。
+  2. Compose 调用错误：OutlinedTextField 位置调用把 label lambda 传到第 3 位形参 modifier 的位置，导致重载解析失败并连锁报 `Unresolved reference: it`（27 处）；Button/OutlinedButton 在已具名 `enabled`（第 3 形参）后又位置传 Modifier（第 2 形参），报 Mixing named and positioned arguments（5 处）。修复：全部改为具名参数调用。其余同形调用（仅具名 onClick 后位置传 Modifier）编译器可正常解析，按最小改动原则未动。
+  3. `kotlinx.coroutines.flow.first(flow)` 非法调用（first 是 Flow 扩展函数）：改为 `flow.first()` 并加 import（4 处，均在 LaunchedEffect/scope.launch 挂起上下文内）；ReviewHistoryEntity 是备份快照中唯一缺 `@Serializable` 的实体，补上。
+- run 45990375851（编译通过，测试 29 完成、1 失败）：`KnowledgeTreeValidatorTest.bundled seed asset is valid` 报 MissingFieldException。根因：契约 JSON（设计书 §4.3、代理 pydantic、知识树种子）全是 snake_case，Kotlin 类用驼峰属性且无 `@SerialName`、无命名策略，解码缺字段；编码也会发驼峰字段、代理会拒收。1.6.3 没有 JsonNamingStrategy.SnakeCase（1.7.0 才引入），故逐字段加 `@SerialName`：KnowledgeTree 4 处、Analysis 28 处、Toc 13 处（commit 2fd1522）。Room 实体是备份内部往返、两侧一致，未动。
+- run 45991004826（✅ 通过，3m55s）：assembleDebug 成功，单元测试 29/29（0 失败 0 错误），APK 与测试报告已上传为 Artifacts。
+- APK：`~/workspace/wrong-question-hunter/error-hunter-APK/app-debug.apk`（11 MB，SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63`；另存 `run-45991004826/app-debug.apk`）。已验证：zip 完整，含 AndroidManifest.xml、14 个 dex、assets/knowledge/math_grade5.json。**未发布到任何网站**（分发位置待家长定；本地交付）。
+
 ## 构建 / 测试命令与真实结果
 
 | 命令 | 结果 |
 |---|---|
 | `cd proxy && python -m pytest test_proxy.py -v` | **6 passed**（2026-11-27，本地） |
-| `./gradlew assembleDebug testDebugUnitTest`（Actions） | 未跑（workflow scope 阻塞，见上） |
-| `gh run watch` | 未跑（同上） |
+| `./gradlew assembleDebug testDebugUnitTest`（Actions） | **已通过**：run 45991004826，assembleDebug 成功，单元测试 29/29 |
+| `gh run download 45991004826 --name error-hunter-debug-apk` | 已取回 APK（见上），SHA-256 已核对，zip 完整 |
 
 ## 待家长确认事项
 
@@ -103,7 +115,7 @@ Room 2.6.1 / Navigation Compose 2.7.7 / minSdk 24 / compileSdk=targetSdk=34。
 2. 真机型号、Android 版本、打印机。
 3. 千问工作空间、具体模型（候选 qwen3-vl-plus）、价格与数据政策；凭据由家长在代理环境变量中提供。
 4. 代理部署位置（先本地开发，长期用用户控制的认证 HTTPS 部署）。
-5. `workflow` scope 授权（设备码流程，见“阻塞”一节），以便推送工作流并跑通 CI。
+5. `workflow` scope 授权已完成（2026-11-27，设备码流程；工作流已推送，CI 已跑通）。
 6. 20 道真实脱敏作业质量评估与 30 天家庭试用目标。
 
 ## 已知问题

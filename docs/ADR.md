@@ -49,3 +49,12 @@
 ## ADR-TB-04：TOC 接口复用 /v1/analyze 的 envelope 与预算体系
 - 决定：不另建鉴权/计费；代价是代理端多一个路由与校验分支。
 - 来源：补充规格 §10。
+
+## ADR-CI-01：serialization 降到 1.6.3，不升级 Kotlin（2026-11-27）
+- 决定：kotlinx-serialization 1.7.1 → 1.6.3；保持 Kotlin 1.9.24 + Compose compiler 1.5.14 + BOM 2024.06.00 + KSP 1.9.24-1.0.20。
+- 理由：1.7.1 要求 Kotlin ≥ 2.0.0-RC1，与锁定版本冲突（CI 25 处报错）。升级 Kotlin 到 2.0.21 会连带改 Compose compiler/BOM/KSP，波及面大；retrofit 转换器 1.0.0 要求 serialization 1.6.x，1.6.3 满足。CI run 45991004826 验证通过。
+- 附带：1.6.3 没有 JsonNamingStrategy.SnakeCase（1.7.0 才引入），线格式 snake_case 与 Kotlin 驼峰的对齐改用逐字段 @SerialName（共 45 处）。
+
+## ADR-CI-02：CI 用 runner 自带 Android SDK，不用 setup-android（2026-11-27）
+- 决定：删除 android-actions/setup-android@v3 步骤，依赖 ubuntu-latest 预装 SDK（ANDROID_HOME 已预设）。
+- 理由：setup-android v3 在 cmdline-tools 16.0 下尝试安装已下架的 `tools` 包，sdkmanager exit 1（CI run 45989118249）。
