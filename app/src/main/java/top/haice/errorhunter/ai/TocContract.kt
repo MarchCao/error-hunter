@@ -1,5 +1,6 @@
 package top.haice.errorhunter.ai
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -9,11 +10,16 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class TocRequest(
+    @SerialName("request_id")
     val requestId: String,
+    @SerialName("schema_version")
     val schemaVersion: Int = 1,
+    @SerialName("textbook_title")
     val textbookTitle: String,
+    @SerialName("page_count")
     val pageCount: Int,
     val images: List<AnalyzeImage>,
+    @SerialName("page_numbers")
     val pageNumbers: List<Int>, // 与 images 一一对应的 PDF 页码（1-based）
 )
 
@@ -21,25 +27,33 @@ data class TocRequest(
 data class TocChapterCandidate(
     val title: String,
     val level: Int, // 1=章，2=节
+    @SerialName("start_pdf_page")
     val startPdfPage: Int,
+    @SerialName("end_pdf_page")
     val endPdfPage: Int? = null,
     val confidence: Float? = null,
 )
 
 @Serializable
 data class TocResponse(
+    @SerialName("request_id")
     val requestId: String,
+    @SerialName("schema_version")
     val schemaVersion: Int,
     val model: String,
+    @SerialName("prompt_version")
     val promptVersion: String,
     val usage: Usage,
     val chapters: List<TocChapterCandidate>,
+    @SerialName("mapping_suggestions")
     val mappingSuggestions: List<TocMappingSuggestion> = emptyList(),
 )
 
 @Serializable
 data class TocMappingSuggestion(
+    @SerialName("chapter_title")
     val chapterTitle: String,
+    @SerialName("knowledge_node_id")
     val knowledgeNodeId: String,
     val confidence: Float? = null,
 )

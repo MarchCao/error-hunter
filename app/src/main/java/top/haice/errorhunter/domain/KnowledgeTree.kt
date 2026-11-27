@@ -1,11 +1,13 @@
 package top.haice.errorhunter.domain
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
 data class KnowledgeTreeFile(
     val version: String,
+    @SerialName("curriculum_id")
     val curriculumId: String,
     val nodes: List<KnowledgeNodeSeed>,
 )
@@ -13,10 +15,13 @@ data class KnowledgeTreeFile(
 @Serializable
 data class KnowledgeNodeSeed(
     val id: String,
+    @SerialName("parent_id")
     val parentId: String? = null,
     val name: String,
+    @SerialName("order_no")
     val orderNo: Int,
     val term: Int,
+    @SerialName("is_leaf")
     val isLeaf: Boolean,
 )
 
