@@ -22,6 +22,7 @@ import androidx.navigation.NavController
 import top.haice.errorhunter.data.local.ChildEntity
 import top.haice.errorhunter.ui.LocalContainer
 import top.haice.errorhunter.ui.Routes
+import kotlinx.coroutines.flow.first
 
 /** S02 家长首页：拍照录题（主按钮）、待确认草稿、待复习数、知识树/错题库、PDF 打印、纸质批改登记、设置、进入学生模式。 */
 @Composable
@@ -41,7 +42,7 @@ fun ParentHomeScreen(
             draftCount = repo.observeQuestions(c.id).let {
                 var n = 0
                 // 一次性读取：Flow 首值
-                kotlinx.coroutines.flow.first(it).count { q -> q.status != "CONFIRMED" }
+                it.first().count { q -> q.status != "CONFIRMED" }
             }
         }
     }

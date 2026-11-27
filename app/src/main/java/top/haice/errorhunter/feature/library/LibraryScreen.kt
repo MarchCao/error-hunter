@@ -24,6 +24,7 @@ import androidx.navigation.NavController
 import top.haice.errorhunter.data.local.KnowledgeNodeEntity
 import top.haice.errorhunter.ui.LocalContainer
 import top.haice.errorhunter.ui.Routes
+import kotlinx.coroutines.flow.first
 
 /** S05 知识树与错题库：按节点递归筛选；草稿与已确认库明显区分。 */
 @Composable
@@ -36,7 +37,7 @@ fun LibraryScreen(navController: NavController) {
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         childId = repo.getFirstChild()?.id
-        nodes = kotlinx.coroutines.flow.first(repo.observeNodes("math-g5-v1"))
+        nodes = repo.observeNodes("math-g5-v1").first()
     }
     val questionsFlow = remember(childId) { childId?.let { repo.observeQuestions(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }
     val questions2 by questionsFlow.collectAsState(emptyList())

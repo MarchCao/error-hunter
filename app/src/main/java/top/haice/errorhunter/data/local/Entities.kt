@@ -141,6 +141,7 @@ data class ReviewStateEntity(
     foreignKeys = [ForeignKey(entity = QuestionEntity::class, parentColumns = ["id"], childColumns = ["questionId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index(value = ["eventId"], unique = true), Index(value = ["questionId", "reviewedAt"])],
 )
+@Serializable
 data class ReviewHistoryEntity(
     @PrimaryKey val id: String,
     val questionId: String,
