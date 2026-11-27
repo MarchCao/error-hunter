@@ -58,6 +58,57 @@ class ErrorHunterRepository(private val db: AppDatabase) {
         db.knowledgeNodeDao().getByVersion(version).filter { it.isLeaf }
     suspend fun getNode(id: String): KnowledgeNodeEntity? = db.knowledgeNodeDao().getById(id)
 
+    // ---------- 分析结果持久化（V0.2：替代 AppContainer.lastAnalysis） ----------
+    /** 分析成功后立即落库（与草稿状态更新同一次调用链内完成，进程重启可恢复）。 */
+    suspend fun saveAnalysisResult(
+        questionId: String, analysis: Analysis, source: String, model: String, requestId: String,
+    ) {
+        db.analysisResultDao().insert(
+            top.haice.errorhunter.data.local.AnalysisResultEntity(
+                questionId, json.encodeToString(analysis), source, model, requestId, System.currentTimeMillis(),
+            ),
+        )
+        setQuestionSource(questionId, source)
+    }
+
+    suspend fun getAnalysisResult(questionId: String): Analysis? {
+        val row = db.analysisResultDao().getByQuestion(questionId) ?: return null
+        return runCatching { json.decodeFromString(Analysis.serializer(), row.analysisJson) }.getOrNull()
+    }
+
+    suspend fun getAnalysisSource(questionId: String): String? =
+        db.analysisResultDao().getByQuestion(questionId)?.source
+
+    suspend fun setQuestionSource(questionId: String, source: String) {
+        val q = db.questionDao().getById(questionId) ?: return
+        db.questionDao().update(q.copy(source = source, updatedAt = System.currentTimeMillis()))
+    }
+
+    /** 模拟错题隔离：列出该孩子全部模拟来源的错题（列表打标、重新分析、清理都用它）。 */
+    suspend fun getMockQuestions(childId: String): List<QuestionEntity> =
+        db.questionDao().getMockByChild(childId)
+
+    /**
+     * 清理模拟数据：删除模拟来源的全部错题（级联清 attempt/summary/review/analysis_result），
+     * 并返回涉及的图片相对路径，调用方负责删文件。真实/手动数据不受影响。
+     */
+    suspend fun deleteMockQuestions(childId: String): List<String> {
+        val mocks = getMockQuestions(childId)
+        val paths = mutableListOf<String>()
+        db.withTransaction {
+            for (q in mocks) {
+                getAttempts(q.id).forEach { attempt ->
+                    runCatching {
+                        json.decodeFromString<List<String>>(attempt.originalImagePathsJson)
+                    }.getOrNull()?.let { paths += it }
+                }
+                q.cleanImagePath?.let { paths += it }
+                db.questionDao().deleteById(q.id)
+            }
+        }
+        return paths.distinct()
+    }
+
     // ---------- 错题 ----------
     fun observeQuestions(childId: String): Flow<List<QuestionEntity>> = db.questionDao().observeByChild(childId)
     fun observeConfirmed(childId: String): Flow<List<QuestionEntity>> = db.questionDao().observeConfirmedByChild(childId)
@@ -70,11 +121,12 @@ class ErrorHunterRepository(private val db: AppDatabase) {
     /** display_no 孩子内唯一不复用：取当前最大值 +1。 */
     suspend fun nextDisplayNo(childId: String): Int = db.questionDao().maxDisplayNo(childId) + 1
 
-    /** 手工创建草稿（DRAFT，无网可用）。 */
+    /** 手工创建草稿（DRAFT，无网可用）。source：manual=手动 / mock=模拟分析 / real=真实分析。 */
     suspend fun createDraft(
         childId: String, stemText: String, answerType: String, correctAnswer: String?,
         primaryNodeId: String?, imagePaths: List<String>, imageHashes: List<String>,
         originalAnswer: String?, originalWork: String?,
+        source: String = "manual",
     ): QuestionEntity {
         val now = System.currentTimeMillis()
         val question = QuestionEntity(
@@ -82,8 +134,9 @@ class ErrorHunterRepository(private val db: AppDatabase) {
             subjectId = "math", grade = 5, curriculumId = "PEP_PROVISIONAL",
             primaryNodeId = primaryNodeId, stemText = stemText, answerType = answerType,
             correctAnswer = correctAnswer, solutionStepsJson = "[]", needsCleanImage = false,
-            cleanImagePath = imagePaths.firstOrNull(), textHash = Hashing.stemHash(stemText),
-            status = "DRAFT", createdAt = now, updatedAt = now, revision = 1, archivedAt = null,
+            // V0.2 修正：干净题图必须由家长显式保存（“设为干净题图”），不得默认等于原始作答图。
+            cleanImagePath = null, textHash = Hashing.stemHash(stemText),
+            status = "DRAFT", source = source, createdAt = now, updatedAt = now, revision = 1, archivedAt = null,
         )
         db.withTransaction {
             db.questionDao().insert(question)
@@ -403,8 +456,9 @@ class ErrorHunterRepository(private val db: AppDatabase) {
     }
 
     suspend fun recordUsage(requestId: String, model: String, status: String, inputTokens: Int?, outputTokens: Int?, cost: Double?) {
+        val source = if (model.startsWith("mock-")) "mock" else "real"
         db.analysisUsageDao().insert(
-            top.haice.errorhunter.data.local.AnalysisUsageEntity(requestId, System.currentTimeMillis(), model, status, inputTokens, outputTokens, cost),
+            top.haice.errorhunter.data.local.AnalysisUsageEntity(requestId, System.currentTimeMillis(), model, status, inputTokens, outputTokens, cost, source),
         )
     }
 

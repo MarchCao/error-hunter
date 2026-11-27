@@ -1,5 +1,6 @@
 package top.haice.errorhunter.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -67,6 +68,13 @@ data class QuestionEntity(
     val textHash: String?,
     /** DRAFT / ANALYZING / NEED_CONFIRM / CONFIRMED */
     val status: String,
+    /**
+     * 数据来源：manual=手动录入 / mock=模拟分析 / real=真实千问分析。
+     * V0.2 新增（Migration 1→2）：旧数据默认 manual；模拟数据必须打标，不得冒充真实。
+     * defaultValue 须与 Migration 中的 ADD COLUMN DEFAULT 一致，否则 Room schema 校验会失败。
+     */
+    @ColumnInfo(defaultValue = "'manual'")
+    val source: String = "manual",
     val createdAt: Long,
     val updatedAt: Long,
     val revision: Int,
@@ -209,4 +217,26 @@ data class AnalysisUsageEntity(
     val inputTokens: Int?,
     val outputTokens: Int?,
     val estimatedCostCny: Double?,
+    /** 分析来源：mock=模拟 / real=真实（V0.2 新增；旧数据按 model 前缀 mock- 回填）。 */
+    @ColumnInfo(defaultValue = "'real'")
+    val source: String = "real",
+)
+
+/**
+ * V0.2 新增：分析结果按 question_id 持久化（替代 AppContainer.lastAnalysis 全局临时变量）。
+ * 存 Analysis 完整 JSON；进程重启后确认页仍能恢复；删除题目时级联删除。
+ */
+@Entity(
+    tableName = "analysis_result",
+    foreignKeys = [ForeignKey(entity = QuestionEntity::class, parentColumns = ["id"], childColumns = ["questionId"], onDelete = ForeignKey.CASCADE)],
+)
+data class AnalysisResultEntity(
+    @PrimaryKey val questionId: String,
+    /** Analysis 完整 JSON（kotlinx.serialization 编解码）。 */
+    val analysisJson: String,
+    /** mock / real：与 question.source 一致。 */
+    val source: String,
+    val model: String,
+    val requestId: String,
+    val createdAt: Long,
 )

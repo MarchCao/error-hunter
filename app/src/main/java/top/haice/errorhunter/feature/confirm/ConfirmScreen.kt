@@ -52,6 +52,8 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
     var summaryWhy by remember { mutableStateOf("") }
     var summaryNext by remember { mutableStateOf("") }
     var confidence by remember { mutableStateOf<Float?>(null) }
+    var analysis by remember { mutableStateOf<Analysis?>(null) }
+    var analysisSource by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var nodeMenu by remember { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
@@ -61,7 +63,11 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
         val q = repo.getQuestion(questionId)
         question = q
         leaves = repo.getLeafNodes("math-g5-v1")
-        val a: Analysis? = container.lastAnalysis
+        // V0.2：分析结果按 question_id 从 Room 读（analysis_result 表），进程重启仍可恢复；
+        // 不再读 AppContainer.lastAnalysis 全局临时变量（已删除）。
+        val a: Analysis? = repo.getAnalysisResult(questionId)
+        analysis = a
+        analysisSource = repo.getAnalysisSource(questionId)
         if (q != null) {
             stem = q.stemText
             correctAnswer = q.correctAnswer ?: ""
@@ -100,6 +106,10 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
     ) {
         Text("确认错题（第 ${q.displayNo} 题）")
+        if (analysisSource == "mock") {
+            Spacer(Modifier.height(8.dp))
+            Text("模拟数据：本次分析未调用真实千问，仅用于测试流程；可删除后重新用真实 AI 分析。")
+        }
         confidence?.let {
             Spacer(Modifier.height(8.dp))
             Text(if (it < 0.75f) "AI 置信度 ${(it * 100).toInt()}%：较低，请仔细核对。" else "AI 置信度 ${(it * 100).toInt()}%。任何置信度都需家长确认。")
@@ -139,7 +149,7 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
                 stem.isBlank() -> error = "题干不能为空"
                 correctAnswer.isBlank() -> error = "正确答案未确认：请填写正确答案后才能确认"
                 nodeId == null -> error = "请先选择知识点（没有合适的可先保存草稿）"
-                (container.lastAnalysis?.needsCleanImage == true && q.cleanImagePath == null) -> error = "干净题面未就绪：几何题/含批注的题需先准备干净题图"
+                (analysis?.needsCleanImage == true && q.cleanImagePath == null) -> error = "干净题面未就绪：几何题/含批注的题需先准备干净题图"
                 tip.length > 30 -> error = "短提示超过 30 字"
                 listOf(summaryWhere, summaryWhy, summaryNext).any { it.length > 30 } -> error = "错点卡子项超过 30 字"
                 else -> {
@@ -162,7 +172,6 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
                         )
                         repo.confirmQuestion(q.id, stem, q.answerType, correctAnswer,
                             steps.lines().filter { it.isNotBlank() }, nodeId, analysis, q.cleanImagePath)
-                        container.lastAnalysis = null
                         navController.popBackStack()
                     }
                 }

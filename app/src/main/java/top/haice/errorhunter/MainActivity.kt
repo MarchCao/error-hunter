@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
             ErrorHunterTheme {
                 CompositionLocalProvider(LocalContainer provides container) {
                     var boot by remember { mutableStateOf<Boot>(Boot.Loading) }
-                    var parentUnlocked by remember { mutableStateOf(false) }
+                    // V0.2：PIN 默认关闭（可选儿童保护）。未开启时家长功能直接可用，不弹验证。
+                    var parentUnlocked by remember { mutableStateOf(!container.pinStore.isPinRequired()) }
                     var studentMode by remember { mutableStateOf(false) }
                     var showPinDialog by remember { mutableStateOf(false) }
 
@@ -77,7 +78,11 @@ class MainActivity : ComponentActivity() {
                                     ParentHomeScreen(
                                         navController = navController,
                                         parentUnlocked = parentUnlocked,
-                                        onRequestUnlock = { showPinDialog = true },
+                                        onRequestUnlock = {
+                                            // V0.2：PIN 未开启时直接解锁，不弹框阻碍使用。
+                                            if (container.pinStore.isPinRequired()) showPinDialog = true
+                                            else parentUnlocked = true
+                                        },
                                         onEnterStudentMode = { studentMode = true; navController.navigate(Routes.STUDENT_HOME) },
                                     )
                                 }
@@ -98,7 +103,13 @@ class MainActivity : ComponentActivity() {
                                 composable(Routes.STUDENT_HOME) {
                                     StudentHomeScreen(
                                         navController = navController,
-                                        onExitStudentMode = { showPinDialog = true },
+                                        onExitStudentMode = {
+                                            // V0.2：PIN 未开启时直接返回家长首页。
+                                            if (container.pinStore.isPinRequired()) showPinDialog = true
+                                            else navController.navigate(Routes.PARENT_HOME) {
+                                                popUpTo(Routes.STUDENT_HOME) { inclusive = true }
+                                            }
+                                        },
                                     )
                                 }
                                 composable(Routes.REVIEW) { backStack ->

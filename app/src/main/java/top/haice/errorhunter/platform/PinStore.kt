@@ -21,6 +21,18 @@ class PinStore(context: Context) {
 
     fun isPinSet(): Boolean = prefs.contains(KEY_HASH)
 
+    /**
+     * V0.2：PIN 改为可选儿童保护功能，默认关闭。
+     * 关闭时不阻碍启动与使用；已设置的 PIN 哈希保留（迁移不丢失），重新开启后继续有效。
+     */
+    fun isPinEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
+    fun setPinEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    /** 只有“已设置且已开启”时才需要验证。 */
+    fun isPinRequired(): Boolean = isPinEnabled() && isPinSet()
+
     /** @return true=设置成功；PIN 须为 4~6 位数字 */
     fun setPin(pin: String): Boolean {
         if (!pin.matches(Regex("\\d{4,6}"))) return false
@@ -80,5 +92,6 @@ class PinStore(context: Context) {
         private const val KEY_SALT = "pin_salt"
         private const val KEY_FAILS = "pin_fails"
         private const val KEY_LOCK_UNTIL = "pin_lock_until"
+        private const val KEY_ENABLED = "pin_enabled"
     }
 }

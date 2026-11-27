@@ -13,8 +13,8 @@ android {
         applicationId = "top.haice.errorhunter"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0-m1"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -36,6 +36,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    // V0.2：导出 Room schema JSON（app/schemas），供迁移审查与回归核对。
+    ksp {
+        arg("room.schemaLocation", "$projectDir/schemas")
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
@@ -70,6 +74,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

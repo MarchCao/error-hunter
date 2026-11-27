@@ -1,23 +1,30 @@
 package top.haice.errorhunter
 
 import android.content.Context
+import top.haice.errorhunter.ai.AiConnectionChecker
+import top.haice.errorhunter.ai.AnalyzerChoice
 import top.haice.errorhunter.ai.MockAnalyzer
+import top.haice.errorhunter.ai.MockTocRecognizer
 import top.haice.errorhunter.ai.ProxyQwenAnalyzer
 import top.haice.errorhunter.ai.QuestionAnalyzer
+import top.haice.errorhunter.ai.TocRecognizer
+import top.haice.errorhunter.ai.selectAnalyzer
 import top.haice.errorhunter.data.local.AppDatabase
 import top.haice.errorhunter.data.repository.ErrorHunterRepository
 import top.haice.errorhunter.platform.AiSettingsStore
 import top.haice.errorhunter.platform.BackupManager
 import top.haice.errorhunter.platform.FileStore
 import top.haice.errorhunter.platform.PdfExporter
-import top.haice.errorhunter.ai.MockTocRecognizer
-import top.haice.errorhunter.ai.TocRecognizer
 import top.haice.errorhunter.platform.PinStore
 import top.haice.errorhunter.platform.TextbookStore
 
 /**
  * 手动 DI 容器（设计书 §2：不使用 Hilt）。
- * 默认使用 MockAnalyzer；真实代理分析器在设置页配置代理地址与令牌后才启用。
+ *
+ * V0.2：正式版本禁止自动使用 MockAnalyzer。
+ * analyzer() 返回 null = 未配置 AI（仅手动录入），调用方必须明确提示用户；
+ * Mock 只在 AiSettingsStore 显式开启的测试开关后可用，且结果打标 source=mock。
+ * 分析结果按 question_id 持久化（analysis_result 表），不再有 lastAnalysis 全局临时变量。
  */
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
@@ -31,18 +38,16 @@ class AppContainer(context: Context) {
     val mockAnalyzer: QuestionAnalyzer = MockAnalyzer()
     val textbookStore: TextbookStore = TextbookStore(appContext)
     val mockTocRecognizer: TocRecognizer = MockTocRecognizer()
+    val aiConnectionChecker: AiConnectionChecker = AiConnectionChecker()
 
-    /** 内存中的最近一次分析结果（仅供确认页使用，进程重启即丢；不持久化）。 */
-    var lastAnalysis: top.haice.errorhunter.ai.Analysis? = null
+    /** 当前 AI 选择：REAL / MOCK / NONE（纯函数 selectAnalyzer 的结果）。 */
+    fun analyzerChoice(): AnalyzerChoice =
+        selectAnalyzer(aiSettings.isAiConfigured(), aiSettings.isMockEnabled())
 
-    /** 有代理配置时返回真实分析器，否则返回 Mock。 */
-    fun analyzer(): QuestionAnalyzer {
-        val url = aiSettings.proxyUrl()
-        val token = aiSettings.proxyToken()
-        return if (!url.isNullOrBlank() && !token.isNullOrBlank()) {
-            ProxyQwenAnalyzer(url, token)
-        } else {
-            mockAnalyzer
-        }
+    /** 有真实代理返回真实分析器；仅测试开关开启时返回 Mock；否则返回 null（无 AI，仅手动录入）。 */
+    fun analyzer(): QuestionAnalyzer? = when (analyzerChoice()) {
+        AnalyzerChoice.REAL -> ProxyQwenAnalyzer(aiSettings.proxyUrl()!!, aiSettings.proxyToken()!!)
+        AnalyzerChoice.MOCK -> mockAnalyzer
+        AnalyzerChoice.NONE -> null
     }
 }
