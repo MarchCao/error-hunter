@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -53,8 +54,12 @@ import top.haice.errorhunter.ai.CandidateNode
 import top.haice.errorhunter.ai.mapAnalyzeError
 import top.haice.errorhunter.platform.AnalyzerChoice
 import top.haice.errorhunter.platform.FileStore
+import top.haice.errorhunter.ui.EhCard
+import top.haice.errorhunter.ui.EhPagePadding
 import top.haice.errorhunter.ui.LocalContainer
 import top.haice.errorhunter.ui.Routes
+import top.haice.errorhunter.ui.ScreenTitle
+import top.haice.errorhunter.ui.theme.EhColors
 import top.haice.errorhunter.ui.toImageBitmap
 import java.io.File
 import java.util.UUID
