@@ -14,3 +14,5 @@ local.properties
 proxy/.venv/
 proxy/usage.db
 proxy/.env
+proxy/__pycache__/
+**/__pycache__/
