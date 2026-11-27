@@ -36,7 +36,8 @@ class ThemeContrastTest {
     private val pageBackground = 0xFFF5F7FB
     private val card = 0xFFFFFFFF
     private val textPrimary = 0xFF172033
-    private val textSecondary = 0xFF64748B
+    // 注意：#64748B 在页面背景上为 4.44:1，未达 4.5:1；主题已改用 #5B6B82。
+    private val textSecondary = 0xFF5B6B82
     private val correct = 0xFF16A34A
     private val error = 0xFFDC2626
 

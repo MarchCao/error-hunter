@@ -21,17 +21,22 @@ import androidx.compose.ui.unit.sp
  * - 正确 #16A34A、错误 #DC2626、辅助强调 #F59E0B
  * - 卡片圆角 16dp、页面边距 16dp、正文 16sp、页面标题 24sp
  *
- * 对比度：正文 #172033 on #FFFFFF ≈ 15.9:1；辅助文字 #64748B on #FFFFFF ≈ 4.8:1；
- * 主色 #2563EB on #FFFFFF ≈ 5.2:1；白色文字 on 主色 ≈ 5.2:1；均 ≥ 4.5:1。
- * 错误 #DC2626 on #FFFFFF ≈ 4.8:1；正确 #16A34A on #FFFFFF ≈ 3.3:1——
+ * 对比度：正文 #172033 on #FFFFFF ≈ 16.3:1；辅助文字 #5B6B82 on #FFFFFF ≈ 5.4:1、
+ * on 页面背景 #F5F7FB ≈ 5.1:1；主色 #2563EB on #FFFFFF ≈ 5.2:1；白色文字 on 主色 ≈ 5.2:1；
+ * 均 ≥ 4.5:1。错误 #DC2626 on #FFFFFF ≈ 4.8:1；正确 #16A34A on #FFFFFF ≈ 3.3:1——
  * 仅用于大号/粗体标识与图标，不作小号正文颜色。
+ *
+ * 注意：任务给定的辅助文字 #64748B 在页面背景 #F5F7FB 上实测为 4.44:1，未达到
+ * 4.5:1（ThemeContrastTest 验算发现），故辅助文字加深为 #5B6B82（视觉接近，
+ * 白卡 5.4:1、页面背景 5.1:1）。见 docs/CHANGELOG-V0.2.md。
  */
 object EhColors {
     val Primary = Color(0xFF2563EB)
     val PageBackground = Color(0xFFF5F7FB)
     val Card = Color(0xFFFFFFFF)
     val TextPrimary = Color(0xFF172033)
-    val TextSecondary = Color(0xFF64748B)
+    // V0.2 修正：任务给定 #64748B 在页面背景上为 4.44:1，未达 4.5:1；加深为 #5B6B82。
+    val TextSecondary = Color(0xFF5B6B82)
     val Correct = Color(0xFF16A34A)
     val Error = Color(0xFFDC2626)
     val AccentAmber = Color(0xFFF59E0B)

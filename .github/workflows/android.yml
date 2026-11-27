@@ -73,8 +73,16 @@ jobs:
           if-no-files-found: warn
 
   emulator:
+    # 只在 PR 上跑（候选验证；直接推分支时 PR 事件同样会触发，不会漏跑）。
+    # Linux runner 无 KVM（action 报告硬件加速不可用，模拟器以 -accel off 启动
+    # 即报错拒绝运行），故用 ANDROID_I_WANT_MY_TCG=yes 强制 TCG 软模拟；
+    # 代价是启动与运行较慢，boot timeout 与任务超时相应放宽。
+    # 若 TCG 仍不稳定，改走 macOS runner（HVF 加速，但分钟按 10 倍计费）。
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      ANDROID_I_WANT_MY_TCG: 'yes'
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +104,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          emulator-boot-timeout: 1200
           emulator-options: -no-snapshot-save -no-window -no-audio
           script: |
             ./gradlew connectedDebugAndroidTest --stacktrace; TEST_EXIT=$?

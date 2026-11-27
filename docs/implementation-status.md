@@ -101,6 +101,68 @@ minSdk 24 / compileSdk=targetSdk=34。
 - run 45991004826（✅ 通过，3m55s）：assembleDebug 成功，单元测试 29/29（0 失败 0 错误），APK 与测试报告已上传为 Artifacts。
 - APK：`~/workspace/wrong-question-hunter/error-hunter-APK/app-debug.apk`（11 MB，SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63`；另存 `run-45991004826/app-debug.apk`）。已验证：zip 完整，含 AndroidManifest.xml、14 个 dex、assets/knowledge/math_grade5.json。**未发布到任何网站**（分发位置待家长定；本地交付）。
 
+## V0.2 可用性重构（分支 v0.2，PR #1，禁止直接合 main）
+
+> 任务单：`~/workspace/wrong-question-hunter/docs/project-spec.txt`（Google Doc
+> 1sU6k6IenXaYTm14-Yjn37oqpxwZSfRwK）。验收分三层：B01（每 PR）/
+> A01–A04（模拟器 API 24 与 34）/ Q01（真实千问独立跑）/ T01–T02（教材）。
+> 详细变更见 `docs/CHANGELOG-V0.2.md`；逐用例证据见 QA 报告
+> `docs/qa/ErrorHunter_V0.2_QA_Report_20261127_<short-sha>.md`。
+
+### 基线（V0.1，固定）
+
+- CI run 45991004826 成功，单元测试 29/29；APK 11MB，
+  SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63`。
+- 拍照闪退复现（代码证据，无真机 Logcat）：V0.1 从未在运行时请求 CAMERA 权限，
+  Android 6+ 上无权限调 TakePicture 抛 SecurityException；相机临时文件 URI 只存在
+  remember 里，旋转/进程重建会丢失。模拟器无法复现真实相机，如实记录；
+  权限拒绝路径由 A01 仪器测试在模拟器上验证，真机复现列入最终 5 分钟验收。
+- 固定小数除法结果（钉住）：3.6 ÷ 0.4 = 9，节点 M_DEC_DIV_02（设计书 §4.3 示例）；
+  MockAnalyzerTest 与代理 `test_analyze_mock_returns_example` / Q01
+  `test_mock_response_is_labeled_mock` 均断言该结果。
+
+### V0.2 候选包（commit 8b69137，CI run 46002969873）
+
+- run 46002969873 ✅ 成功：assembleDebug 成功，单元测试 **39/39**（V0.1 29 个 +
+  新增 MigrationTest + AiGateTest 10 个）。
+- APK：`app-debug.apk` 10,646,344 字节，
+  SHA-256 `f0b81abe489281b1647c9f6da7558c7ca14c63ea1a343473206c5095f91e35a8`。
+  未发布到任何网站；版本化保存见 QA 报告（不覆盖现有 app-debug.apk）。
+
+### 阶段 1–4（已实现，见 CHANGELOG-V0.2.md）
+
+- P0 缺陷修复、全局 UI（Theme + 底部导航 + 复习专区路由）、核心页面重构
+  （首页/图片处理/AI 确认卡片/错题库双浏览/详情六区/复习专区/设置页）、
+  PIN 可选默认关闭、Migration 1→2 非破坏性验证。
+- 过程说明：阶段 1 首轮 CI（run 46001295516）因 `AnalyzerChoice` 导入包名写错
+  编译失败，已修复；第二轮（run 46001854311）因底部导航图标属于未引入的
+  material-icons-extended 编译失败，已改用核心图标库图标；第三轮
+  （run 46002323153）因 CaptureScreen 批量替换 import 未命中编译失败，已补齐。
+  两次修复提交因 `git add -A` 顺带带上了当时工作区内已写好的下一阶段改动，
+  阶段边界以 CHANGELOG 与本文件的内容划分为准，不以提交划分为准。
+
+### 任务单新增测试（commit bd187d2，CI 进行中）
+
+- B01：工作流新增 lintDebug 与代理 pytest，上传 APK / 单测报告 / Lint 报告 /
+  代理测试日志；关键步骤无 continue-on-error。
+- Q01 契约（测试替身）：代理测试 10 → **20 passed**（本地实测 2026-11-27，
+  `proxy/.venv/bin/python -m pytest test_proxy.py -q`）。
+  真实千问：本环境无密钥，记 **BLOCKED**，绝不造假、不在聊天索要明文密钥。
+- A01–A04 / T01 仪器测试：`app/src/androidTest/`（A01 拍照流、A02 异常处理、
+  A03 学生隔离与 PIN、A04 PDF 与截图、T01 教材导入），模拟器 API 24 与 34
+  矩阵跑 `connectedDebugAndroidTest`；截图拉取为附件。
+- A01 加固：相机/相册启动无对应应用时接住 ActivityNotFoundException 给提示，不崩溃。
+
+## 待家长确认事项（V0.2 补充）
+
+7. 真实千问测试密钥（已授权的测试密钥；无密钥则 Q01 真实部分 BLOCKED）。
+   注意：不在聊天发明文密钥。
+8. 最终候选包真机 5 分钟验收（同一包一次完成：拍一道 → 相机正常返回 →
+   确认题面 → 孩子遮答案重做；覆盖有数据的旧版前先检查签名兼容与可用备份，
+   不得为装测试包让家长卸载或清数据）。
+9. 真实教材到位后才做 T02（未到位则 BLOCKED，不拖住无教材核心包）。
+10. 打印机（A04 系统打印预览在模拟器上为 NOT RUN，留给真机验收）。
+
 ## 构建 / 测试命令与真实结果
 
 | 命令 | 结果 |
@@ -108,6 +170,8 @@ minSdk 24 / compileSdk=targetSdk=34。
 | `cd proxy && python -m pytest test_proxy.py -v` | **6 passed**（2026-11-27，本地） |
 | `./gradlew assembleDebug testDebugUnitTest`（Actions） | **已通过**：run 45991004826，assembleDebug 成功，单元测试 29/29 |
 | `gh run download 45991004826 --name error-hunter-debug-apk` | 已取回 APK（见上），SHA-256 已核对，zip 完整 |
+| `cd proxy && .venv/bin/python -m pytest test_proxy.py -q` | **20 passed**（2026-11-27，本地；Q01 契约测试后） |
+| `./gradlew assembleDebug testDebugUnitTest`（Actions，v0.2） | **已通过**：run 46002969873，单元测试 39/39 |
 
 ## 待家长确认事项
 
