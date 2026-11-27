@@ -1,0 +1,534 @@
+{
+  "version": "math-g5-v1",
+  "curriculum_id": "PEP_PROVISIONAL",
+  "nodes": [
+    {
+      "id": "M_MUL",
+      "parent_id": null,
+      "name": "小数乘法",
+      "order_no": 10,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_MUL_01",
+      "parent_id": "M_MUL",
+      "name": "小数乘整数",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_MUL_02",
+      "parent_id": "M_MUL",
+      "name": "小数乘小数",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_MUL_03",
+      "parent_id": "M_MUL",
+      "name": "积的近似数",
+      "order_no": 3,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_MUL_04",
+      "parent_id": "M_MUL",
+      "name": "整数乘法运算定律推广到小数",
+      "order_no": 4,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_MUL_05",
+      "parent_id": "M_MUL",
+      "name": "解决问题（估算与分段计费）",
+      "order_no": 5,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_POS",
+      "parent_id": null,
+      "name": "位置",
+      "order_no": 20,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_POS_01",
+      "parent_id": "M_POS",
+      "name": "用数对确定位置",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_POS_02",
+      "parent_id": "M_POS",
+      "name": "根据方向和距离确定位置",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_DEC_DIV",
+      "parent_id": null,
+      "name": "小数除法",
+      "order_no": 30,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_DEC_DIV_01",
+      "parent_id": "M_DEC_DIV",
+      "name": "除数是整数的小数除法",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_DEC_DIV_02",
+      "parent_id": "M_DEC_DIV",
+      "name": "除数是小数的小数除法",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_DEC_DIV_03",
+      "parent_id": "M_DEC_DIV",
+      "name": "商的近似数",
+      "order_no": 3,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_DEC_DIV_04",
+      "parent_id": "M_DEC_DIV",
+      "name": "循环小数",
+      "order_no": 4,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_DEC_DIV_05",
+      "parent_id": "M_DEC_DIV",
+      "name": "用计算器探索规律",
+      "order_no": 5,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_DEC_DIV_06",
+      "parent_id": "M_DEC_DIV",
+      "name": "解决问题（小数除法应用题）",
+      "order_no": 6,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_PROB",
+      "parent_id": null,
+      "name": "可能性",
+      "order_no": 40,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_PROB_01",
+      "parent_id": "M_PROB",
+      "name": "事件发生的可能性",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_PROB_02",
+      "parent_id": "M_PROB",
+      "name": "掷一掷",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_EQ",
+      "parent_id": null,
+      "name": "简易方程",
+      "order_no": 50,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_EQ_01",
+      "parent_id": "M_EQ",
+      "name": "用字母表示数",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_EQ_02",
+      "parent_id": "M_EQ",
+      "name": "解简易方程",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_EQ_03",
+      "parent_id": "M_EQ",
+      "name": "实际问题与方程",
+      "order_no": 3,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_AREA",
+      "parent_id": null,
+      "name": "多边形的面积",
+      "order_no": 60,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_AREA_01",
+      "parent_id": "M_AREA",
+      "name": "平行四边形的面积",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_AREA_02",
+      "parent_id": "M_AREA",
+      "name": "三角形的面积",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_AREA_03",
+      "parent_id": "M_AREA",
+      "name": "梯形的面积",
+      "order_no": 3,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_AREA_04",
+      "parent_id": "M_AREA",
+      "name": "组合图形的面积",
+      "order_no": 4,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_PLANT",
+      "parent_id": null,
+      "name": "数学广角——植树问题",
+      "order_no": 70,
+      "term": 1,
+      "is_leaf": false
+    },
+    {
+      "id": "M_PLANT_01",
+      "parent_id": "M_PLANT",
+      "name": "两端都栽",
+      "order_no": 1,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_PLANT_02",
+      "parent_id": "M_PLANT",
+      "name": "一端栽一端不栽",
+      "order_no": 2,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_PLANT_03",
+      "parent_id": "M_PLANT",
+      "name": "两端都不栽",
+      "order_no": 3,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_PLANT_04",
+      "parent_id": "M_PLANT",
+      "name": "封闭图形植树",
+      "order_no": 4,
+      "term": 1,
+      "is_leaf": true
+    },
+    {
+      "id": "M_OBS",
+      "parent_id": null,
+      "name": "观察物体（三）",
+      "order_no": 10,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_OBS_01",
+      "parent_id": "M_OBS",
+      "name": "从不同方向观察物体",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_OBS_02",
+      "parent_id": "M_OBS",
+      "name": "摆一摆",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FACTOR",
+      "parent_id": null,
+      "name": "因数与倍数",
+      "order_no": 20,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_FACTOR_01",
+      "parent_id": "M_FACTOR",
+      "name": "因数和倍数",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FACTOR_02",
+      "parent_id": "M_FACTOR",
+      "name": "2、5、3的倍数的特征",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FACTOR_03",
+      "parent_id": "M_FACTOR",
+      "name": "质数和合数",
+      "order_no": 3,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FACTOR_04",
+      "parent_id": "M_FACTOR",
+      "name": "奇数和偶数",
+      "order_no": 4,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_CUBOID",
+      "parent_id": null,
+      "name": "长方体和正方体",
+      "order_no": 30,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_CUBOID_01",
+      "parent_id": "M_CUBOID",
+      "name": "长方体和正方体的认识",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_CUBOID_02",
+      "parent_id": "M_CUBOID",
+      "name": "长方体和正方体的表面积",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_CUBOID_03",
+      "parent_id": "M_CUBOID",
+      "name": "长方体和正方体的体积",
+      "order_no": 3,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_CUBOID_04",
+      "parent_id": "M_CUBOID",
+      "name": "体积单位间的进率与容积",
+      "order_no": 4,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC",
+      "parent_id": null,
+      "name": "分数的意义和性质",
+      "order_no": 40,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_FRAC_01",
+      "parent_id": "M_FRAC",
+      "name": "分数的意义",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_02",
+      "parent_id": "M_FRAC",
+      "name": "分数与除法",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_03",
+      "parent_id": "M_FRAC",
+      "name": "真分数和假分数",
+      "order_no": 3,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_04",
+      "parent_id": "M_FRAC",
+      "name": "分数的基本性质",
+      "order_no": 4,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_05",
+      "parent_id": "M_FRAC",
+      "name": "约分",
+      "order_no": 5,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_06",
+      "parent_id": "M_FRAC",
+      "name": "通分",
+      "order_no": 6,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_07",
+      "parent_id": "M_FRAC",
+      "name": "分数和小数的互化",
+      "order_no": 7,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_MOVE",
+      "parent_id": null,
+      "name": "图形的运动（三）",
+      "order_no": 50,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_MOVE_01",
+      "parent_id": "M_MOVE",
+      "name": "旋转",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_MOVE_02",
+      "parent_id": "M_MOVE",
+      "name": "平移",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_OP",
+      "parent_id": null,
+      "name": "分数的加减法",
+      "order_no": 60,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_FRAC_OP_01",
+      "parent_id": "M_FRAC_OP",
+      "name": "同分母分数加、减法",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_OP_02",
+      "parent_id": "M_FRAC_OP",
+      "name": "异分母分数加、减法",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FRAC_OP_03",
+      "parent_id": "M_FRAC_OP",
+      "name": "分数加减混合运算",
+      "order_no": 3,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_STAT",
+      "parent_id": null,
+      "name": "折线统计图",
+      "order_no": 70,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_STAT_01",
+      "parent_id": "M_STAT",
+      "name": "单式折线统计图",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_STAT_02",
+      "parent_id": "M_STAT",
+      "name": "复式折线统计图",
+      "order_no": 2,
+      "term": 2,
+      "is_leaf": true
+    },
+    {
+      "id": "M_FIND",
+      "parent_id": null,
+      "name": "数学广角——找次品",
+      "order_no": 80,
+      "term": 2,
+      "is_leaf": false
+    },
+    {
+      "id": "M_FIND_01",
+      "parent_id": "M_FIND",
+      "name": "找次品",
+      "order_no": 1,
+      "term": 2,
+      "is_leaf": true
+    }
+  ]
+}

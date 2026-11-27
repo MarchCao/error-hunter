@@ -1,0 +1,109 @@
+# 错题猎人 V0.1 —— 实施状态（实际结果为准）
+
+> 四栏口径：**已实现**（代码已写）/ **已实测**（实际跑过，附命令与结果）/ **未实测**（无真机/打印机/凭据，绝不写成通过）/ **待家长确认**。
+> 唯一需求基准：`docs/design-doc.txt`（设计书 V0.1）与 `docs/textbook-module-supplement.md`（补充规格）。
+
+## 环境（2026-11-27 实测）
+
+- 开发机：Linux VM，无 Java/Android SDK；sudo 可用；磁盘 141G 空闲；内存 7.7G（构建时可用仅 ~400–600M）。
+- 本地安装尝试：Temurin JDK 17.0.21.1（Adoptium tarball）安装成功（`~/jdk17`）；cmdline-tools 11076708 下载成功；
+  但 `sdkmanager` 经出口代理间歇失败（`HttpURLConnection.doTunneling` 抛 `NoSuchElementException`，偶发成功一次），
+  且 `/tmp`（512M tmpfs）曾被下载占满导致中断。
+- **按用户新指令停止本地安装，改走 GitHub Actions 云端构建**：私有仓库 `MarchCao/error-hunter`（已建），
+  工作流 `.github/workflows/android.yml`（ubuntu-latest + setup-java Temurin 17 + setup-android v3，
+  `./gradlew assembleDebug testDebugUnitTest`，上传 APK 与测试报告为 Artifacts）。
+- **阻塞（进行中）**：`gh` 令牌 scopes 为 `gist, read:org, repo`，缺 `workflow` scope，
+  push 含 `.github/workflows/` 被远程拒绝（`refusing to allow an OAuth App to create or update workflow ... without workflow scope`）。
+  需在 https://github.com/login/device 输入设备码授权 `workflow` scope（`gh auth refresh -s workflow`）。
+  在此之前：代码已推送到 `main`（不含 workflow 文件，workflow 文件暂存本地待补推）；CI 尚未跑过。
+
+## 锁定版本（以 Actions 实际构建为准，待 CI 验证）
+
+AGP 8.5.2 / Kotlin 1.9.24 / Gradle 8.7 / Compose BOM 2024.06.00（compiler 1.5.14）/
+Room 2.6.1 / Navigation Compose 2.7.7 / minSdk 24 / compileSdk=targetSdk=34。
+
+## M0 技术验证
+
+| 项 | 状态 |
+|---|---|
+| 项目骨架（单模块、version catalog、Gradle Wrapper） | 已实现 |
+| 空 Compose APP 可编译 | 未实测（待 CI） |
+| 模拟拍照/PDF/Room | 已实现（代码层）；真机未实测 |
+| 百炼接口核查 | 未实测（无凭据；代理为 Mock 模式） |
+
+## M1 本地最小闭环
+
+| 项 | 状态 |
+|---|---|
+| Room v1：child/question/question_attempt/error_summary/review_state/review_history/print_batch/print_batch_item/analysis_usage/knowledge_node（§6 字段基准，UUID 主键、child_id 隔离、display_no 孩子内唯一不复用） | 已实现 |
+| 知识树种子 math-g5-v1：66 节点 / 51 叶，覆盖设计书 §5 全部主题；`curriculum_id=PEP_PROVISIONAL`，明确标“暂定/待核对”；导入校验（ID 唯一/父存在/无环/叶标记） | 已实现；种子 JSON 已过 JVM 单元测试 |
+| S01 初次配置（昵称/年级/教材/家长 PIN，PBKDF2 加盐哈希存 EncryptedSharedPreferences） | 已实现 |
+| S02 家长首页 | 已实现 |
+| S03 拍照/相册/裁剪（TakePicture+FileProvider、Photo Picker、拖动框选裁剪、旋转 90°、EXIF 校正、脱敏副本） | 已实现 |
+| S04 分析确认（MockAnalyzer 返回 §4.3 示例结构；可编辑题干/原作答/答案/错点/知识点；草稿 DRAFT→ANALYZING→NEED_CONFIRM→CONFIRMED；SHA-256 图+题干 hash 判重提示不覆盖） | 已实现 |
+| S05 知识树与错题库/详情 | 已实现 |
+| S06 学生首页与复习（今日最多 3 道，仅最小展示；完整状态机在 M3） | 已实现 |
+| S07 学生版 PDF 导出（PdfDocument+Canvas，A4、无答案、无原错图、按节点分组、SAF 保存 + FileProvider 分享 + 系统打印） | 已实现 |
+| 手动录入（无网可用） | 已实现 |
+| MockAnalyzer 与 ProxyQwenAnalyzer 同接口；代理契约 POST /v1/analyze；proxy/ FastAPI 骨架 + .env.example + 部署说明 + 健康检查 | 已实现 |
+| `./gradlew assembleDebug` / `testDebugUnitTest` | 未实测（待 CI；workflow scope 阻塞中） |
+| JVM 单元测试（ReviewEngine/哈希/知识树/Mock 分析/教材页码/TOC 校验/备份加解密） | 已实现；待 CI 运行 |
+| 代理测试 `pytest test_proxy.py` | **已实测：6 passed**（2026-11-27 本地 venv：`python -m pytest test_proxy.py -v`，0.54s） |
+| 离线录入一题、归类、打印无答案练习卷；重启后数据保留 | 未实测（无真机/模拟器） |
+
+## 教材模块（补充规格，M1 部分）
+
+| 项 | 状态 |
+|---|---|
+| 三张表（textbook/textbook_chapter/textbook_knowledge_mapping）并入 Room v1 初始 schema（M1 代码尚未提交入库，按补充规格 §4 直接并入 v1，无需 Migration 1→2） | 已实现 |
+| SAF 导入 → 私有目录复制 → SHA-256 判重 → PdfRenderer 校验（页数>0，失败不留孤儿文件） | 已实现 |
+| 离线阅读（PdfRenderer 翻页/缩放按钮/印刷页码跳转/偏移换算/反查当前页章节与节点） | 已实现 |
+| 手动章节/映射（按需细化、多页映射、手动改页码、未映射不阻塞） | 已实现 |
+| 错题详情教材跳转入口（多处映射列出由家长选） | 已实现 |
+| AI 目录识别 Mock（MockTocRecognizer + TOC 三重关卡 ①②；③ 家长确认在 UI 层） | 已实现 |
+| 代理 POST /v1/textbook/toc（Mock 模式） | 已实现；代理测试已实测通过 |
+| 家长版 PDF 教材章节/页码 | 未实现（按补充规格 §9 属 M3） |
+| 备份恢复含教材文件 | 快照已含教材三表；教材 PDF 文件本身随备份归档另行处理，M4 完善 |
+| 真实教材导入/阅读流畅度/跳转准确性 | 未实测（待家长真机验收；真实教材绝不进 Git） |
+
+## M2 AI 闭环（待 M1 通过后）
+
+- 拍照裁剪脱敏（已实现）、代理严格校验（已实现）、草稿/错误恢复、预算限流（代理端月度 10 元已实现；APP 端用量记录已实现）。
+- 接通真实 TOC 接口（严格校验 + 家长确认 + 预算计入）：未实现，待凭据。
+- 合成图真实调用：未实测（无凭据）。
+
+## M3 复习闭环（部分已实现）
+
+- PIN、学生模式：已实现。
+- 复习状态机 D1/D3/D7/D14：引擎已实现并经 JVM 单元测试（T08/T09 场景）；APP/纸质共用提交路径（event_id 幂等、state_revision 核对、冲突仅记历史）：已实现。
+- 家长版 PDF：已实现（不含教材章节/页码行，M3 补）。
+- 纸质批次登记：已实现。
+- 自动化测试通过、批改不重复推进、答案不泄露：单元测试待 CI；真机未实测。
+
+## M4 真实家庭试用准备（未开始）
+
+安全备份恢复（导出/恢复已实现，跨安装恢复测试未做）、删除（已实现）、真机测试、隐私检查、教材人工核对、20 道作业质量评估：均未实测/待家长确认。
+
+## 构建 / 测试命令与真实结果
+
+| 命令 | 结果 |
+|---|---|
+| `cd proxy && python -m pytest test_proxy.py -v` | **6 passed**（2026-11-27，本地） |
+| `./gradlew assembleDebug testDebugUnitTest`（Actions） | 未跑（workflow scope 阻塞，见上） |
+| `gh run watch` | 未跑（同上） |
+
+## 待家长确认事项
+
+1. 实际教材及版次（当前暂定人教版候选树，待核对后锁定）。
+2. 真机型号、Android 版本、打印机。
+3. 千问工作空间、具体模型（候选 qwen3-vl-plus）、价格与数据政策；凭据由家长在代理环境变量中提供。
+4. 代理部署位置（先本地开发，长期用用户控制的认证 HTTPS 部署）。
+5. `workflow` scope 授权（设备码流程，见“阻塞”一节），以便推送工作流并跑通 CI。
+6. 20 道真实脱敏作业质量评估与 30 天家庭试用目标。
+
+## 已知问题
+
+- `ParentHomeScreen`/`LibraryScreen` 曾用条件式 `collectAsState`，已改为 `LaunchedEffect` 收集，避免 Compose 规则违规。
+- 备份恢复：快照含全部实体与教材三表，但教材 PDF 文件本体不在快照 JSON 内，恢复后需另行恢复文件（M4 完善）。
+- 学生版 PDF：数学排版用 Unicode 文本 + 干净题图；复杂竖式/上下分数依赖题图（设计书 §8 已说明）。
+- 忘记家长 PIN 目前无找回入口，需清数据重配（见 README）。

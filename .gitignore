@@ -11,3 +11,6 @@ app/build/
 *.jks
 local.properties
 **/build/
+proxy/.venv/
+proxy/usage.db
+proxy/.env
