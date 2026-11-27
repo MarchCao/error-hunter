@@ -147,7 +147,15 @@ minSdk 24 / compileSdk=targetSdk=34。
   代理测试日志；关键步骤无 continue-on-error。
 - Q01 契约（测试替身）：代理测试 10 → **20 passed**（本地实测 2026-11-27，
   `proxy/.venv/bin/python -m pytest test_proxy.py -q`）。
-  真实千问：本环境无密钥，记 **BLOCKED**，绝不造假、不在聊天索要明文密钥。
+  真实千问：**BLOCKED——已提交的 Key 被上游判为无效**。用户 2026-11-27 已通过
+  安全通道提交百炼 Key，连接 custom.dashscope 已建立，传输路径已验证通畅
+  （curl + 凭证替身，约 1 秒返回），但两次实测调用均被 DashScope 以
+  `invalid_api_key`（HTTP 401）拒绝，Key 本身未通过验证。绝不造假。
+  若用户后续提供修正后的 Key，先跑
+  `python3 ~/workspace/custom-connectors/custom.dashscope/bin/dashscope_chat.py qwen-turbo "Reply with the single word: ok"`
+  验证通过再执行 Q01 的 3 题；若 Key 是国际站的，需另注册
+  `dashscope-intl.aliyuncs.com` 主机。本环境 Python urllib 到
+  dashscope.aliyuncs.com 会超时，验证脚本走 curl，不要改回 urllib。
 - A01–A04 / T01 仪器测试：`app/src/androidTest/`（A01 拍照流、A02 异常处理、
   A03 学生隔离与 PIN、A04 PDF 与截图、T01 教材导入），模拟器 API 24 与 34
   矩阵跑 `connectedDebugAndroidTest`；截图拉取为附件。
@@ -155,8 +163,11 @@ minSdk 24 / compileSdk=targetSdk=34。
 
 ## 待家长确认事项（V0.2 补充）
 
-7. 真实千问测试密钥（已授权的测试密钥；无密钥则 Q01 真实部分 BLOCKED）。
-   注意：不在聊天发明文密钥。
+7. 真实千问测试密钥：用户 2026-11-27 已通过安全通道提交百炼 Key，但两次实测
+   均被上游以 `invalid_api_key`（HTTP 401）拒绝，Key 本身未通过验证，Q01 真实
+   部分继续 BLOCKED。待用户提供修正后的 Key（或确认是否为国际站 Key——
+   国际站需另注册 `dashscope-intl.aliyuncs.com` 主机）。注意：不在聊天发
+   明文密钥；新 Key 到位后先跑连接器验证脚本通过再执行 Q01 的 3 题。
 8. 最终候选包真机 5 分钟验收（同一包一次完成：拍一道 → 相机正常返回 →
    确认题面 → 孩子遮答案重做；覆盖有数据的旧版前先检查签名兼容与可用备份，
    不得为装测试包让家长卸载或清数据）。
