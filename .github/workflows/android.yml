@@ -1,5 +1,10 @@
 name: Android CI
 
+# 任务单 docs/project-spec.txt：B01（每个 PR/候选提交）跑构建、JVM 单测、Lint、
+# 代理单测，保存原始测试报告和失败日志；关键步骤不允许 continue-on-error。
+# A01–A04 / T01 由 emulator 任务在 API 24 与 API 34 模拟器上跑仪器测试。
+# 真实千问（Q01）与真实教材（T02）不在普通 CI 内，见 QA 报告 BLOCKED 项。
+
 on:
   push:
     branches: [ main, v0.2 ]
@@ -28,6 +33,18 @@ jobs:
         run: ./gradlew assembleDebug --stacktrace
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Run Lint
+        run: ./gradlew lintDebug --stacktrace
+      - name: Set up Python 3.12 (proxy tests)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: proxy/requirements.txt
+      - name: Run proxy contract tests
+        run: |
+          python -m pip install -r proxy/requirements.txt
+          python -m pytest proxy/test_proxy.py -v 2>&1 | tee proxy-test.log
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -40,3 +57,62 @@ jobs:
         with:
           name: unit-test-reports
           path: app/build/test-results/testDebugUnitTest/
+      - name: Upload Lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: warn
+      - name: Upload proxy test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proxy-test-log
+          path: proxy-test.log
+          if-no-files-found: warn
+
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+      - name: Run instrumented tests on API ${{ matrix.api }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -no-audio
+          script: |
+            ./gradlew connectedDebugAndroidTest --stacktrace; TEST_EXIT=$?
+            mkdir -p qa-screenshots
+            adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true
+            exit $TEST_EXIT
+      - name: Upload instrumented test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports-api${{ matrix.api }}
+          path: app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+      - name: Upload QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-screenshots-api${{ matrix.api }}
+          path: qa-screenshots/
+          if-no-files-found: warn

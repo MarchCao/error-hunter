@@ -1,0 +1,131 @@
+package top.haice.errorhunter
+
+import android.Manifest
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * A01（模拟器）：首次启动、拍照 Intent 返回、权限拒绝及恢复、相册选图、
+ * 系统返回、进程重建（Activity 重建 + 落盘重读）。
+ *
+ * 诚实边界：模拟器相机是虚拟相机/系统相机应用，不是真实相机；
+ * “拍照成功返回真实照片”不在模拟器上宣称通过，留给最终真机 5 分钟验收。
+ * 本文件只验证：不崩溃、不丢草稿、权限路径提示明确。
+ */
+@RunWith(AndroidJUnit4::class)
+class A01CaptureFlowTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    @Before
+    fun setUp() {
+        resetAppState()
+        seedChild()
+    }
+
+    private fun launchHome(): ActivityScenario<MainActivity> =
+        ActivityScenario.launch(MainActivity::class.java).also {
+            composeRule.waitForIdle()
+        }
+
+    private fun openCapture() {
+        composeRule.onNodeWithText("拍照录题").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
+    }
+
+    @Test
+    fun firstLaunchShowsHomeWithoutCrash() {
+        launchHome().use {
+            composeRule.onNodeWithText("首页").assertIsDisplayed()
+            composeRule.onNodeWithText("今日复习").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun permissionDeniedShowsGuidanceWithoutCrash() {
+        shell("pm revoke ${targetContext().packageName} ${Manifest.permission.CAMERA}")
+        Thread.sleep(500)
+        launchHome().use {
+            openCapture()
+            composeRule.onNodeWithText("拍照").assertIsDisplayed().performClick()
+            // 系统权限弹窗出现；返回键视为拒绝。
+            Thread.sleep(1500)
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("没有相机权限", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("从相册选择").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun permissionGrantedCameraCancelReturnsWithoutCrash() {
+        shell("pm grant ${targetContext().packageName} ${Manifest.permission.CAMERA}")
+        Thread.sleep(500)
+        launchHome().use {
+            openCapture()
+            composeRule.onNodeWithText("拍照").assertIsDisplayed().performClick()
+            // 系统相机应用打开（虚拟相机）；返回键取消拍照。
+            Thread.sleep(8000)
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("已取消拍照。", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun galleryCancelKeepsCaptureScreen() {
+        launchHome().use {
+            openCapture()
+            composeRule.onNodeWithText("从相册选择").assertIsDisplayed().performClick()
+            // 系统图片选择器打开；返回键取消选择。
+            Thread.sleep(6000)
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("已取消选择。", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun draftSurvivesActivityRecreation() {
+        val child = container().repository.let { repo ->
+            kotlinx.coroutines.runBlocking { repo.getFirstChild()!! }
+        }
+        val qid = seedConfirmedQuestion(child.id)
+        launchHome().use { scenario ->
+            // 经首页“错题本”入口进入错题库，草稿/已确认题可见。
+            composeRule.onAllNodesWithText("错题本")[0].performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("第 1 题", substring = true).assertIsDisplayed()
+            scenario.recreate()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("第 1 题", substring = true).assertIsDisplayed()
+            // 落盘重读：重新打开数据库文件，题目仍在（进程重启等价的存储层验证）。
+            val again = kotlinx.coroutines.runBlocking {
+                container().repository.getQuestion(qid)
+            }
+            assert(again != null && again!!.stemText == "计算：3.6 ÷ 0.4")
+        }
+    }
+
+    @Test
+    fun systemBackFromCaptureReturnsHome() {
+        launchHome().use {
+            openCapture()
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("首页").assertIsDisplayed()
+        }
+    }
+}

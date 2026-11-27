@@ -140,7 +140,9 @@ fun CaptureScreen(navController: NavController) {
         val file = File(context.cacheDir, "camera-${UUID.randomUUID()}.jpg")
         cameraPath = file.absolutePath
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        cameraLauncher.launch(uri)
+        // A01：设备无相机应用时 TakePicture 会抛 ActivityNotFoundException，必须接住给提示，不得崩溃。
+        runCatching { cameraLauncher.launch(uri) }
+            .onFailure { status = "未找到相机应用，无法拍照。请改用“从相册选择”。" }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchCamera()
@@ -192,7 +194,11 @@ fun CaptureScreen(navController: NavController) {
         }, Modifier.fillMaxWidth()) { Text("拍照") }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
-            onClick = { pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onClick = {
+                // A01：设备无相册选择器时同样不得崩溃。
+                runCatching { pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    .onFailure { status = "未找到相册应用，无法选择图片。" }
+            },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("从相册选择") }
         Spacer(Modifier.height(12.dp))
