@@ -14,8 +14,10 @@
   `./gradlew assembleDebug testDebugUnitTest`，上传 APK 与测试报告为 Artifacts）。
 - **阻塞（进行中）**：`gh` 令牌 scopes 为 `gist, read:org, repo`，缺 `workflow` scope，
   push 含 `.github/workflows/` 被远程拒绝（`refusing to allow an OAuth App to create or update workflow ... without workflow scope`）。
-  需在 https://github.com/login/device 输入设备码授权 `workflow` scope（`gh auth refresh -s workflow`）。
-  在此之前：代码已推送到 `main`（不含 workflow 文件，workflow 文件暂存本地待补推）；CI 尚未跑过。
+  授权步骤（需用户/主代理在浏览器完成，设备码 15 分钟有效）：
+  打开 https://github.com/login/device ，输入设备码 **`593E-70D7`**（2026-11-27 约 12:00 生成，过期请重跑 `printf 'n\n' | gh auth refresh -s workflow -h github.com` 取新码），
+  授权后执行：`git checkout ci-workflow && git push origin ci-workflow:main`（或 `git cherry-pick` workflow 提交到 main 再推），随后 `gh run watch` 跟踪构建。
+  工作流提交已保存在本地分支 `ci-workflow`（commit ea4df5f，内容与 `~/dl/workflow-pending/android.yml` 一致）；`main` 分支已推送全部代码（不含 workflow 文件）；CI 尚未跑过（`gh run list` 为空）。
 
 ## 锁定版本（以 Actions 实际构建为准，待 CI 验证）
 
