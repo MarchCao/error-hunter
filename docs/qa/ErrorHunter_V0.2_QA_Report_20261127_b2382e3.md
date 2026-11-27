@@ -1,0 +1,166 @@
+# 错题猎人 V0.2 QA 报告
+
+> 报告命名：`ErrorHunter_V0.2_QA_Report_20261127_b2382e3.md`
+> 任务单：`docs/project-spec.txt`（Google Doc 1sU6k6IenXaYTm14-Yjn37oqpxwZSfRwK）
+> 本报告交小g独立审核，不经家长转述。Mock / 真千问 / 模拟器 / 设备明确分开；
+> 失败或缺证据不得标绿。
+
+## 1. 候选版本
+
+| 项 | 内容 |
+|---|---|
+| 候选 Commit | `b2382e3`（分支 `v0.2`，docs 提交；代码与 `2b6bd73` 相同） |
+| PR | https://github.com/MarchCao/error-hunter/pull/1（draft，禁止直接合 main） |
+| CI Run（PR） | https://github.com/MarchCao/error-hunter/actions/runs/46006980947 |
+| CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46006972552 |
+| 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
+| 运行时间 | 2026-11-27（UTC+8，下同） |
+| 设备 / 模拟器 | 模拟器 API 24 与 API 34（GitHub Actions，TCG 软模拟，见 §6 说明）；无真机 |
+
+## 2. 候选包
+
+| 项 | 内容 |
+|---|---|
+| APK 文件 | `error-hunter-v0.2-b2382e3.apk`（由 CI run 46006980947 的 `error-hunter-debug-apk` artifact 取回后改名；与 `app-debug.apk` 同一文件，不覆盖旧包） |
+| 大小 | TBD（取回后填） |
+| SHA-256 | TBD（取回后填） |
+| versionName / versionCode | 0.2.0 / 2 |
+| 基线 V0.1（固定） | CI run 45991004826 ✅，单元测试 29/29；APK 11MB，SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63` |
+
+## 3. 分层结果总览
+
+| 层 | 内容 | 结果 |
+|---|---|---|
+| B01 | 构建、JVM 单测、Lint、代理单测 | TBD |
+| A01 | 模拟器：首次启动、拍照 Intent、权限、相册、裁剪、旋转、系统返回、进程重启 | TBD |
+| A02 | 模拟器：AI 异常降级、手动录入、并发/反序/重建不串题、重复提交幂等 | TBD |
+| A03 | 模拟器：学生端防泄漏、几何题隔离、PIN 开关 | TBD |
+| A04 | 模拟器：学生版/家长版 PDF、截图可读性 | TBD |
+| Q01 | 代理契约（测试替身）+ 真实千问 | 契约：代理测试 20 passed（本地实测，见 §5）；真实千问：**BLOCKED**（见 §5） |
+| T01 | 自制 PDF 教材测试 | TBD |
+| T02 | 真实教材 | **BLOCKED**（教材未到位，不拖住无教材核心包） |
+
+## 4. 逐用例结果
+
+### B01（每个 PR：构建、JVM 单测、Lint、代理单测）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| B01-构建 | `./gradlew assembleDebug`（CI） | 成功出 APK | TBD | CI run 46006980947 build 任务 | TBD |
+| B01-JVM 单测 | `./gradlew testDebugUnitTest`（CI） | 全部通过 | TBD（上轮 44 测试 1 失败已修复，见 §7） | `unit-test-reports` artifact | TBD |
+| B01-Lint | `./gradlew lintDebug`（CI） | 无错误 | TBD（上轮因 ui-test-junit4 版本为空失败，已修复，见 §7） | `lint-report` artifact | TBD |
+| B01-代理单测 | `python -m pytest proxy/test_proxy.py -v`（CI + 本地） | 全部通过 | 本地 **20 passed**（2026-11-27，`.venv/bin/python -m pytest test_proxy.py -q`，1.07s） | `proxy-test-log` artifact；本地命令见 §5 | PASS（本地）；CI 待填 |
+
+### A01（模拟器：相机 / 权限 / 相册 / 进程重启）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| A01-首次启动 | 模拟器安装候选 APK，首次启动 | 进首页，不崩溃 | TBD | `instrumented-test-reports-api24/34` | TBD |
+| A01-权限拒绝 | 撤销 CAMERA 权限 → 点“拍照” → 返回键拒绝 | 给“没有相机权限”提示，不崩溃，可改用相册 | TBD | 同上 | TBD |
+| A01-拍照取消 | 授予权限 → 点“拍照” → 系统相机打开 → 返回键取消 | 显示“已取消拍照。”，不崩溃 | TBD | 同上 | TBD |
+| A01-相册取消 | 点“从相册选择” → 选择器打开 → 返回键取消 | 显示“已取消选择。” | TBD | 同上 | TBD |
+| A01-进程重启 | 错题库有题 → Activity 重建 → 仍可见；落盘重读 | 不丢草稿 | TBD | 同上 | TBD |
+| A01-系统返回 | 拍照页按系统返回 | 回首页 | TBD | 同上 | TBD |
+| A01-拍照成功返回真实照片 | 真实相机拍照并返回 | 照片导入成功 | 未在模拟器验证 | — | **NOT RUN**（模拟器为虚拟相机；留给最终真机 5 分钟验收） |
+| A01-无相机应用 | 启动相机无对应应用 | 给提示，不崩溃 | 代码已加固（try/catch）；模拟器上存在相机应用，未触发该分支 | 代码：`CaptureScreen.launchCamera` | **NOT RUN**（分支未触发；真机无相机时才触发，极少见） |
+
+### A02（模拟器：AI 异常降级与数据正确性）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| A02-未配置 | 未配置 AI → 拍照页 | 分析按钮置灰、手动录入可用 | TBD | instrumented 报告 | TBD |
+| A02-两题不串 | 两题分析结果反序写读 | 各自对应自己的题 | TBD | 同上 | TBD |
+| A02-重复提交 | 同一 eventId 提交两次 | 第二次不生效，历史仅 1 条，阶段不重复推进 | TBD | 同上 | TBD |
+| A02-失败保草稿 | ANALYZING 失败回 DRAFT | 草稿保留，可手动录入 | TBD | 同上 | TBD |
+| A02-网络分级 | 超时/401/429/断网/422 | 分级中文提示 | JVM 单测 AiGateTest（mapAnalyzeError）+ 代理 Q01 契约测试覆盖 | JVM 报告 + 代理日志 | PASS（单测层；见 B01） |
+
+### A03（模拟器：学生端隔离与 PIN）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| A03-学生防泄漏 | 学生做题前 | 看不到正确答案与原作答；点“查看答案”后才可见 | TBD | instrumented 报告 | TBD |
+| A03-今日新题可重做 | 复习专区 → 当天新错题订正 | 可打开并重做 | TBD | 同上 | TBD |
+| A03-几何题隔离 | 无干净图的几何题到期 | 不进今日队列，标记 needsCleanImage | TBD | 同上 | TBD |
+| A03-两题独立 | 录入两题 | 错题库各独立、题号 1/2 | TBD | 同上 | TBD |
+| A03-PIN 关闭 | PIN 关闭时退出学生模式 | 直接回家长首页，不弹验证 | TBD | 同上 | TBD |
+| A03-PIN 开启 | PIN 开启时退出学生模式 | 错 PIN 报错、对 PIN 返回 | TBD | 同上 | TBD |
+
+### A04（模拟器：PDF 与可读性）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| A04-学生版/家长版 PDF | 各导出 10 道题 | 文件生成、PdfRenderer 可打开、家长版分页（≥2 页）、学生版页数 ≤ 家长版 | TBD | instrumented 报告 | TBD |
+| A04-截图可读性 | 首页/错题本/详情截图 | 默认配色正文可读 | TBD（截图见 `qa-screenshots-api24/34` artifact；对比度数值：正文/辅助/主色/错误色在白卡与页面背景上均 ≥ 4.5:1，见 JVM ThemeContrastTest） | 截图 artifact + JVM 报告 | TBD |
+| A04-系统打印预览 | 进系统打印预览 | 可打开打印预览 | 未在模拟器验证 | — | **NOT RUN**（需系统打印 UI；留给最终真机验收） |
+| A04-备份恢复/覆盖安装 | 从旧版覆盖安装保留数据 | 错题/映射/复习历史保留 | 迁移逻辑由 MigrationTest（JVM）覆盖；整机覆盖安装未在模拟器验证 | JVM 报告 | **NOT RUN**（整机覆盖安装；真机验收前检查签名兼容与备份，见 §8） |
+
+### Q01（代理契约 / 真实千问）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| Q01-契约-认证 | 错误令牌 → 401；无令牌 → 401 | error code `unauthorized`，无 analysis | 本地 pytest 通过 | proxy 测试日志 | PASS |
+| Q01-契约-预算 | 预算归零 → 429 | error code `budget_exceeded`，无 analysis | 本地 pytest 通过 | 同上 | PASS |
+| Q01-契约-结构 | 节点白名单外、非法字段、超长提示、置信度越界 | validate_analysis 拦截 | 本地 pytest 通过 | 同上 | PASS |
+| Q01-契约-上游替身 | 上游 200 有效 JSON 直通；非 JSON → 422；500 → 502；超时 → 504 | 状态码与 error code 正确；直通不打 mock 标 | 本地 pytest 通过 | 同上 | PASS |
+| Q01-契约-Mock 打标 | Mock 模式响应 | model 以 `mock-` 开头，含“模拟”警告；固定小数除法 3.6 ÷ 0.4 = 9、节点 M_DEC_DIV_02 | 本地 pytest 通过 | 同上 | PASS |
+| Q01-契约-无 Key 不回退 | 真实模式无 Key | 503 `server_misconfigured`，无 analysis/chapters | 本地 pytest 通过 | 同上 | PASS |
+| Q01-真实千问-3 题 | 需已授权的测试密钥，3 题（草坪与小路面积题脱敏/等价自制题、小数运算、单位/图形题；至少一题只给最终作答） | 记录期望/实际题干/答案/节点、脱敏 request ID、时间、模型、状态、用量 | 未执行 | — | **BLOCKED**：用户 2026-11-27 已通过安全通道提交百炼 Key，连接 custom.dashscope 已建立，传输路径已验证通畅（curl + 凭证替身，约 1 秒返回），但两次实测调用均被 DashScope 以 `invalid_api_key`（HTTP 401）拒绝，Key 本身未通过验证。修正 Key 到位后，先跑 `python3 ~/workspace/custom-connectors/custom.dashscope/bin/dashscope_chat.py qwen-turbo "Reply with the single word: ok"` 验证通过再执行 3 题；国际站 Key 需另注册 `dashscope-intl.aliyuncs.com` 主机。绝不造假。 |
+| Q01-真实闭环 | 同一候选 APK 跑通一条真实闭环 | 端到端真实分析 | 未执行 | — | **BLOCKED**（同上，无有效 Key） |
+
+### T01（无教材即可跑：自制 PDF）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| T01-正常导入 | 自制 3 页 PDF 导入 | 页数 3，SHA 一致 | TBD | instrumented 报告 | TBD |
+| T01-判重 | 同一文件再次导入 | SHA 判重命中 | TBD | 同上 | TBD |
+| T01-删除重导入 | 删除记录与文件后重导入 | 可重新导入 | TBD | 同上 | TBD |
+| T01-损坏 PDF | 损坏文件导入 | 失败，不留孤儿文件 | TBD | 同上 | TBD |
+| T01-缺失文件 | 删掉已导入文件后打开 | 报错（上层给“文件缺失”提示） | TBD | 同上 | TBD |
+| T01-扫描式 PDF | 图片页为主的 PDF 导入 | 页数正确 | TBD | 同上 | TBD |
+| T01-加密 PDF | 加密样本导入 | 明确报错 | 未执行 | — | **NOT RUN**（测试环境无 PDF 加密写出工具，无法自制加密样本） |
+| T01-页码换算 | 非连续印刷页码、版本切换 | 换算正确 | JVM 单测 TextbookModuleTest 覆盖页码偏移与章节校验 | JVM 报告 | PASS（单测层） |
+
+### T02（真实教材到位之后）
+
+| 用例 | 结论 |
+|---|---|
+| 真实教材可读性、页数、渲染、目录/正文偏移、跨章节跳转 | **BLOCKED**（真实教材未到位；不拖住无教材核心包。教材整本不进仓库/CI/千问；到位后本地跑并记录出版社、年级、上下册、版次、来源文件名与 SHA-256） |
+
+## 5. 原始证据链接
+
+- PR：https://github.com/MarchCao/error-hunter/pull/1
+- CI run（PR）：https://github.com/MarchCao/error-hunter/actions/runs/46006980947
+- CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46006972552
+- Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
+- 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
+- 本地 JVM 单测基线（上一候选）：run 46002969873，39/39
+
+## 6. 环境与说明
+
+- 构建：Gradle Wrapper + 锁定环境（AGP 8.5.2 / Kotlin 1.9.24 / serialization 1.6.3 / Room 2.6.1 / Compose BOM 2024.06.00，minSdk 24 / targetSdk 34），未为测试升级。
+- 模拟器：GitHub Actions `reactivecircus/android-emulator-runner@v2`，API 24 与 API 34，`google_apis`，x86_64。Linux runner 无 KVM（action 报告硬件加速不可用，以 `-accel off` 启动即被模拟器拒绝），故用 `ANDROID_I_WANT_MY_TCG=yes` 强制 TCG 软模拟（启动与运行较慢，boot timeout 1200 秒）。若 TCG 不稳定，改走 macOS runner（HVF 加速，分钟按 10 倍计费）。
+- 模拟器相机为虚拟相机/系统相机应用，不是真实相机；“拍照成功返回真实照片”与“系统打印预览”留给最终真机验收。
+- 固定小数除法结果钉住：3.6 ÷ 0.4 = 9，节点 M_DEC_DIV_02（MockAnalyzerTest、代理测试、Q01 契约测试均断言）。
+- 拍照闪退基线：V0.1 从未在运行时请求 CAMERA 权限（Android 6+ 上无权限调 TakePicture 抛 SecurityException）；模拟器无法复现真实相机，如实记录；权限拒绝路径由 A01 在模拟器上验证；真机复现列入最终 5 分钟验收。
+
+## 7. 本轮修复记录（阻塞顺序）
+
+- run 46004038180 build 失败：`ThemeContrastTest > body text on page background meets 4_5_to_1`（44 测试 1 失败）。根因是真实无障碍缺陷：辅助文字 #64748B 在页面背景 #F5F7FB 上为 4.44:1，未达 4.5:1。修复：辅助文字加深为 #5B6B82（白卡 5.4:1、页面背景 5.1:1），同步更新 Theme、测试与 CHANGELOG 的偏离说明。
+- run 46004038180 emulator 失败：Linux runner 无 KVM，模拟器以 `-accel off` 启动即报错拒绝运行，adb 轮询至 600 秒超时。修复：`ANDROID_I_WANT_MY_TCG=yes` 强制 TCG 软模拟，boot timeout 1200、任务超时 60 分钟；模拟器任务只在 PR 上跑（避免 push+PR 双倍运行）。
+- run 46005895301 build 失败（Lint）：`Could not find androidx.compose.ui:ui-test-junit4:`。根因：version catalog 的 ui-test-junit4 无版本号、依赖 BOM 对齐，但 platform(bom) 约束只声明在 implementation 配置上，androidTestImplementation 解析不到版本。修复：在 androidTestImplementation 再声明一次 platform(bom)。
+- 旧轮 46006599012 / 46006607897 因 docs-only 提交 supersede 已取消；候选代码不变。
+
+## 8. 未解决问题、影响及下一步
+
+| 问题 | 影响 | 下一步 |
+|---|---|---|
+| Q01 真实千问 BLOCKED：已提交的 Key 被上游判为无效（`invalid_api_key`，HTTP 401，两次实测） | 真实 AI 分析、真实闭环无法验证；家庭包交付手动录入 + AI 配置界面，真实联调未完成 | 待用户提供修正后的 Key（或确认是否为国际站 Key）；到位后先跑连接器验证脚本通过再执行 Q01 的 3 题；不在聊天索要明文密钥 |
+| T02 真实教材未到位 | 教材真实映射、跨章节跳转未验证；不影响无教材核心包 | 教材到位后本地跑 T02，记录出版社/版次/SHA-256 |
+| A01-拍照成功返回真实照片 NOT RUN（模拟器虚拟相机） | 相机真实返回链路无设备证据 | 最终真机 5 分钟验收：拍一道 → 相机正常返回 → 确认题面 → 孩子遮答案重做 |
+| A04-系统打印预览 NOT RUN | 打印预览链路无设备证据 | 同次真机验收补测（如需打印）；安装前检查签名兼容与可用备份，不得让家长卸载或清数据 |
+| A04-整机覆盖安装 NOT RUN | 从 V0.1 覆盖安装保留数据未在整机验证（迁移逻辑已有 MigrationTest） | 真机验收前检查签名兼容与可用备份；覆盖安装后核对错题/映射/复习历史 |
+| T01-加密 PDF NOT RUN | 加密样本导入路径未验证 | 有加密样本工具后再补，或以损坏样本的失败路径为近似证据（不冒充） |
+
+## 9. 结论（供小g裁决）
+
+TBD（CI 结果填入后：退回修复 / 待补证据 / 可做最后一次家庭验收 三档之一，并写明依据）。
