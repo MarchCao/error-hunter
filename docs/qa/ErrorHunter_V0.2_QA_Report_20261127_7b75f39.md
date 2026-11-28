@@ -36,6 +36,7 @@
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46139523086（commit `d74e76e`；build 绿；两半都跑起来：共 23 测试执行、22 过 1 失败；A02 已过；只剩 A01 permissionGranted，见 §7） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46142376214（commit `bc8b2c2`；build 绿；两半都跑起来：共 23 测试执行、22 过 1 失败；a03-a04-t01 整半 13 个全过（第六轮）；只剩 A01 permissionGranted，见 §7） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46143978613（commit `927fc15`；**build 失败**：E2EProxyTest 引了不存在的 assertDoesNotExist import，compileDebugAndroidTestKotlin 5 秒拦住，见 §7） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46146114938（commit `a7c21a0`；**success**：两半都跑起来，共 23 测试执行、22 过 0 失败 1 跳过——A01 permissionGranted 按设计跳过（模拟器相机返回限制），见 §7） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -189,6 +190,8 @@
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46139523086（commit d74e76e，onAllNodes+语义树快照轮）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46142376214（commit bc8b2c2，前台切换轮）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46143978613（commit 927fc15，E2E 接线轮——build 失败，见 §7）
+- CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46146114938（commit a7c21a0，import 修复轮——success，22 过 1 跳过）
+- 端到端 run（workflow_dispatch）：https://github.com/MarchCao/error-hunter/actions/runs/46146111415（commit a7c21a0，第一次 e2e——测试失败，代理侧已跑通一次真实调用，见 §7）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -251,6 +254,8 @@
 - **run 46142376214 bc8b2c2 轮：build 绿（JVM 单测 47/47、代理 20 passed）；两半都跑起来，共 23 测试执行、22 过 1 失败。a03-a04-t01 整半 13 个全过（第六轮全过）。只剩 1 个：A01 permissionGranted——即使先确认相机已打开（waitForForegroundSwitch 通过）再按返回，等“已取消拍照。”15 秒仍超时、语义树仍报 No compose hierarchies。五轮同一症状，定案：模拟器上的系统相机应用不响应注入的返回键，TCG 环境限制，不是应用缺陷（应用未崩溃；取消回调代码已核对：TakePicture ok=false 时置“已取消拍照。”）。** 处置：permissionGranted 改为分层验证——模拟器上只验证“相机打开且不崩溃”（waitForForegroundSwitch 通过即算），取消返回步骤在模拟器上跳过（Assume，XML 计 skipped，不算失败）、真机上仍严格断言；取消返回以真机 5 分钟验收为准（任务单已定）。不再为模拟器相机返回烧 CI 轮次。
 - **端到端（Q02）接线已完成（2026-11-28 21:14，用户已在 GitHub 仓库加好 Secret `DASHSCOPE_API_KEY`，已核对存在）：新增仪器测试 E2EProxyTest（App 配代理 `http://10.0.2.2:8000`＋令牌、Mock 关、种子图、点“发送给千问分析”、等确认页≤120 秒、断言正确答案 9／节点 M_DEC_DIV_02／无模拟标记、点确认入库、落库核对 source=real 且 model=qwen3-vl-plus）；workflow 新增 e2e 任务（仅 workflow_dispatch 触发，needs: build；runner 本机起 uvicorn，Secret 进代理 env，令牌 job 内生成并同时传给代理与仪器参数；上传测试报告＋代理 usage.db）。**
 - **run 46143978613 927fc15 轮：build 失败，0 测试。原因是我方错误：E2EProxyTest 引了 `import androidx.compose.ui.test.assertDoesNotExist`，该符号不存在——assertDoesNotExist 是 SemanticsNodeInteraction 的成员函数（与 assertExists 同类），直接调用、不许 import；这条区分早已记在测试 API 清单里，我写新文件时没对照。build 任务的编译检查 5 秒拦住（门有效），e2e 任务因 needs: build 未跑。** 修复：删掉该 import 一行；重新推送并重新触发 e2e。
+- **run 46146114938 a7c21a0 轮：success。两半都跑起来，共 23 测试执行、22 过 0 失败 1 跳过——A01 permissionGranted 按设计跳过（Assume；模拟器相机返回限制，取消返回留给真机验收）。分层验证生效，PR CI 首次全绿（无失败）。**
+- **端到端 run 46146111415（a7c21a0，第一次 e2e）：build 绿，e2e 任务失败。代理侧已跑通：usage-e2e.db 有 1 条记录，模型 qwen3-vl-plus、状态 OK、1806 输入 + 404 输出 tokens、¥0.006——App→runner 代理→真实千问的调用链本身是通的。测试失败是我方错误：等确认页的 waitUntil 条件里用了 assertExists，它抛 AssertionError（不是 Exception），catch (e: Exception) 抓不住，第一轮就 abort，根本没等到确认页出现（与 A01 早期 waitForText 只 catch AssertionError 的教训同类、反向）。** 修复：两处 waitUntil 条件改用 onAllNodes 计数（不抛 AssertionError），与 A02 的 waitForAnalyzeButton 同款；重新推送并重新触发 e2e。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -301,6 +306,7 @@
 | permissionGranted 相机已打开仍不返回（run 46142376214，bc8b2c2） | waitForForegroundSwitch 已通过（相机确实打开），按返回后 15 秒仍超时、语义树仍无层级；五轮同一症状，定案为模拟器系统相机不响应注入返回键（TCG 限制），非应用缺陷；应用未崩溃，取消回调代码已核对 | 分层验证：模拟器只验“相机打开且不崩溃”，取消返回步骤模拟器上跳过（Assume，计 skipped）、真机上严格断言；取消返回以真机 5 分钟验收为准；不再为此烧 CI 轮次 |
 | 端到端 Q02（2026-11-28） | 用户已加 Secret DASHSCOPE_API_KEY（已核对存在）；E2EProxyTest + workflow e2e 任务已接线（runner 本机代理＋10.0.2.2 直连，workflow_dispatch 触发） | 手动触发 e2e 任务，核对原始 XML |
 | assertDoesNotExist import 误判（run 46143978613） | E2EProxyTest 引了不存在的 import；assertDoesNotExist 是成员函数（与 assertExists 同类），直接调用、不许 import；这条区分早已记在清单里，写新文件时没对照（我方错误） | 删掉该 import 一行；build 任务的编译检查 5 秒拦住，门有效；重新推送并重新触发 e2e |
+| waitUntil 里 assertExists 不可 catch Exception（run 46146111415） | e2e 等确认页的 waitUntil 条件用 assertExists，它抛 AssertionError（不是 Exception），catch (e: Exception) 抓不住，第一轮就 abort；代理侧其实已跑通一次真实调用（qwen3-vl-plus OK，1806+404 tokens，¥0.006） | 两处 waitUntil 条件改用 onAllNodes 计数（不抛 AssertionError），与 A02 的 waitForAnalyzeButton 同款；重新触发 e2e |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）

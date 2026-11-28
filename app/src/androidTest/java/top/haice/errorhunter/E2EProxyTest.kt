@@ -69,11 +69,15 @@ class E2EProxyTest {
             // 已配置时按钮不带“（未配置 AI）”后缀。
             composeRule.onNodeWithText("发送给千问分析").performScrollTo().performClick()
             // 真实调用：等确认页出现（千问往返 + 模拟器慢，最多等 120 秒）。
+            // 注意：waitUntil 的条件里不能用 assertExists/assertIsDisplayed——
+            // 它们抛 AssertionError（不是 Exception），catch (e: Exception)
+            // 抓不住，第一轮就 abort（run 46146111415：代理其实已跑通一
+            // 次真实调用，测试却在第一轮就死了）。用 onAllNodes 计数。
             try {
                 composeRule.waitUntil(120_000) {
                     try {
-                        composeRule.onNodeWithText("确认错题", substring = true).assertExists()
-                        true
+                        composeRule.onAllNodesWithText("确认错题", substring = true)
+                            .fetchSemanticsNodes().isNotEmpty()
                     } catch (e: Exception) {
                         false
                     }
@@ -93,8 +97,8 @@ class E2EProxyTest {
             composeRule.onNodeWithText("确认并加入错题库").performScrollTo().performClick()
             composeRule.waitUntil(10_000) {
                 try {
-                    composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
-                    true
+                    composeRule.onAllNodesWithText("拍照 / 导入错题")
+                        .fetchSemanticsNodes().isNotEmpty()
                 } catch (e: Exception) {
                     false
                 }
