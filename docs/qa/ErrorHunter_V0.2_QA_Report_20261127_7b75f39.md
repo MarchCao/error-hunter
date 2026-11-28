@@ -33,6 +33,7 @@
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46132967375（commit `de58083`；build 绿；两半都跑起来：共 23 测试执行、20 过 3 失败；permissionDenied 与 A03 两处已过；剩 3 处根因已定，见 §6） |
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46135188265（commit `b2c4309`；build 绿；a03-a04-t01 整半 13 个全过；a01-a02 半 10 个里剩 2 个，根因已定，见 §6） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46137334310（commit `c25daf9`；build 绿；两半都跑起来：共 23 测试执行、21 过 2 失败，与上一轮相同 2 个；A02 根因已定案（见 §7），A01 permissionGranted 仍 15 秒超时，见 §6） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46139523086（commit `d74e76e`；build 绿；两半都跑起来：共 23 测试执行、22 过 1 失败；A02 已过；只剩 A01 permissionGranted，见 §7） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -183,6 +184,7 @@
 - CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46132967375（commit de58083，授权核查轮）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46135188265（commit b2c4309，测试种子轮）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46137334310（commit c25daf9，种子图+等待重试轮）
+- CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46139523086（commit d74e76e，onAllNodes+语义树快照轮）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -241,6 +243,7 @@
 - **run 46132967375 de58083 轮：build 绿（JVM 单测 47/47、代理 20 passed）；两半都跑起来，共 23 测试执行、20 过 3 失败。进展：permissionDenied 已过（点“拒绝”按钮有效）、A03 的 pinDisabledExit 与 studentCannotSeeAnswer 已过（performScrollTo 有效）、T01 5 个全过（libpdfium 崩溃连续两轮未复现）。仍失败 3 个：A01 permissionGranted——UiAutomation.grantRuntimePermission 在 API 24 上不存在（NoSuchMethodError，该 API 是 API 26 才有的，我方错误：没核 API 级别就用了）；A02 unconfigured——performScrollTo 报找不到任何节点（按钮直接不在树里：没进拍照页、或 AI 已配置导致文案变了，待下轮语义树诊断）；A03 pinEnabledExit——退出后断言“首页”命中 2 个节点（标题 + 底部导航页签，与 A01 firstLaunch 同一歧义）。** 修复：① grantCameraPermission 改回 shell pm grant + 关旧弹窗 + checkPermission 核查（失败时把 pm 输出打进失败信息）；② A02 点“拍照录题”前先 performScrollTo，等按钮时加语义树诊断；③ pinEnabledExit 的“首页”断言改 onAllNodesWithText("首页")[0]。
 - **run 46135188265 b2c4309 轮：build 绿（JVM 单测 47/47、代理 20 passed）；两半都跑起来，共 23 测试执行、21 过 2 失败。a03-a04-t01 整半 13 个全过（A03 全部、A04 全部、T01 全部；libpdfium 崩溃连续三轮未复现）。仍失败 2 个：A01 permissionGranted——pm grant 已核查生效、相机应已打开，但 waitForText 的 lambda 只 catch AssertionError，相机收起前应用仍 paused、assertExists 抛 IllegalStateException（No compose hierarchies），waitUntil 第一轮就 abort、没重试；A02 unconfigured——语义树定案：无图时 CaptureScreen 树里只有“拍照/从相册选择”，分析按钮与手动录入按钮只在 processed != null 后才渲染，测试没给图所以等不到。** 修复：① waitForText 改 catch Exception（重试无语义树的中间态），相机返回等 15 秒；② 加最小测试缝：AppContainer.testCaptureSeedPath（仅测试用，消费一次即清）+ CaptureScreen 首进时加载种子图（走同一条 loadPreview），A02 先经 fileStore.processBytes() 存合成图再进拍照页——AI 仍是未配置状态，测的是真实按钮逻辑。
 - **run 46137334310 c25daf9 轮：build 绿（JVM 单测 47/47、代理 20 passed）；两半都跑起来，共 23 测试执行、21 过 2 失败，与上一轮相同 2 个（两次尝试均确定性复现）。a03-a04-t01 整半 13 个全过（第四轮全过）。仍失败 2 个：A01 permissionGranted——等“已取消拍照。”15 秒超时（ComposeTimeoutException，A01CaptureFlowTest.kt:66/129；本轮失败信息里没有语义树，分不清是相机没收起、回来了但文案不对、还是返回键把拍照页也退了）；A02 unconfigured——语义树定案：种子图已加载（树里有“题目预览”与旋转/增强/裁剪/遮挡按钮），按钮“发送给千问分析（未配置 AI）”也在树里，但 waitForAnalyzeButton 用 onNodeWithText + substring 等，提示文案“未点击‘发送给千问分析’前，图片不会上传。”也含同一子串，命中 2 个节点一直抛 AssertionError、等满 10 秒超时——按钮一直在，等待逻辑错了（我方错误：没数清树里有几个同子串节点）。** 修复：① waitForAnalyzeButton 改 onAllNodesWithText 计数（≥1 个就算）；② A01 的 waitForText 超时时把当前语义树打进失败信息，下轮直接看树定位。
+- **run 46139523086 d74e76e 轮：build 绿（JVM 单测 47/47、代理 20 passed）；两半都跑起来，共 23 测试执行、22 过 1 失败。A02 unconfigured 已过（onAllNodes 计数修复有效）。a03-a04-t01 整半 13 个全过（第五轮全过）。只剩 1 个：A01 permissionGranted——等“已取消拍照。”15 秒超时；本轮新增的语义树快照报 No compose hierarchies（按返回键 15 秒后应用仍未恢复，Activity 仍 paused），即系统相机一直盖在前台、回调从未触发。最可能的原因：TCG 下系统相机启动慢，点拍照后固定睡 8 秒就按返回，键落在还没切走的本应用上，相机随后才打开并一直盖在前台。** 修复：TestSeed 新增 waitForForegroundSwitch()（轮询 UiDevice.currentPackageName，确认已切出本应用再按返回键，20 秒没切走报当前包名）；permissionGranted 改先等前台切换再按返回。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -286,6 +289,8 @@
 | waitForText 不重试无语义树（run 46135188265） | permissionGranted：lambda 只 catch AssertionError；相机收起前应用 paused、assertExists 抛 IllegalStateException，waitUntil 第一轮就 abort | 改 catch Exception + 相机返回等 15 秒，新轮验证 |
 | 分析按钮无图不渲染（run 46135188265） | A02：语义树定案——无图时树里只有“拍照/从相册选择”，分析与手动录入按钮只在 processed != null 后渲染；模拟器相机/相册不可靠 | 加最小测试缝（testCaptureSeedPath，消费一次即清），A02 先经 processBytes 存合成图再进拍照页；AI 仍未配置，新轮验证 |
 | T01 libpdfium SIGSEGV 连续三轮未复现（run 46135188265） | 拆分后三轮（46130708257、46132967375、46135188265）5 个全过；此前三轮复现 | 降级为观察项：若再复现按首次导入/重导入定位 |
+| A02 等按钮命中 2 节点（run 46137334310） | 种子图已加载、按钮也在树里；waitForAnalyzeButton 用 onNodeWithText + substring 等，提示文案也含同一子串，命中 2 节点一直抛 AssertionError、等满 10 秒超时——按钮一直在，等待逻辑错了（我方错误） | 改 onAllNodesWithText 计数（≥1 个就算）；run 46139523086 已验证通过 |
+| permissionGranted 按返回后应用未恢复（run 46139523086） | 等“已取消拍照。”15 秒超时，语义树快照报 No compose hierarchies——应用仍 paused，系统相机一直盖在前台、回调从未触发；最可能是 TCG 下相机启动慢，固定睡 8 秒就按返回，键落在还没切走的本应用上 | TestSeed 新增 waitForForegroundSwitch()（轮询前台包名，确认切出本应用再按返回），新轮验证；若仍失败，真机验收覆盖相机返回（任务单已定） |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）

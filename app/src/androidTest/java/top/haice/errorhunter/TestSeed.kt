@@ -134,6 +134,28 @@ fun pressSystemBack() {
     ).pressBack()
 }
 
+/** 等前台切出本应用（系统相机真正打开）再按返回键。
+ *
+ * run 46139523086 定案：等“已取消拍照。”15 秒超时，语义树快照报
+ * No compose hierarchies——按返回键 15 秒后应用仍未恢复。最可能
+ * 的原因是 TCG 下系统相机启动慢：点拍照后固定睡 8 秒就按返回，
+ * 键可能落在了还没切走的本应用上（或相机还没打开），相机随后才
+ * 打开并一直盖在前台，回调永远等不到。先轮询前台包名，确认已切
+ * 出本应用再按返回键；20 秒都没切走就报当前包名、不盲等。 */
+fun waitForForegroundSwitch(timeoutMs: Long = 20_000): String {
+    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    val own = targetContext().packageName
+    val start = System.currentTimeMillis()
+    while (System.currentTimeMillis() - start < timeoutMs) {
+        val current = device.currentPackageName
+        if (current != null && current != own) return current
+        Thread.sleep(500)
+    }
+    throw AssertionError(
+        "等前台切出本应用 ${timeoutMs}ms 超时，当前前台包仍是：${device.currentPackageName}",
+    )
+}
+
 /** 直接授予 CAMERA（shell pm grant + 显式核查）。
  *
  * 注意：UiAutomation.grantRuntimePermission 是 API 26 才有的，

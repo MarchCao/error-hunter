@@ -134,7 +134,10 @@ class A01CaptureFlowTest {
             // 系统相机、应用 Activity 已 paused，pressBack() 与
             // pressBackUnconditionally() 都报 NoActivityResumedException，
             // 改用 UiDevice 返回键（经 UiAutomation 注入）。
-            Thread.sleep(8000)
+            // 先确认相机真的切到了前台再按返回：TCG 下相机启动慢，
+            // 固定睡 8 秒就按，键可能落在还没切走的本应用上（见
+            // TestSeed.waitForForegroundSwitch；run 46139523086）。
+            waitForForegroundSwitch()
             pressSystemBack()
             // TCG 下相机收起很慢，等 15 秒让应用恢复（waitForText 现
             // 在会重试“无语义树”的中间态，不再第一轮就 abort）。
