@@ -131,13 +131,23 @@ class A03StudentIsolationTest {
     /** 等目标文本节点出现（最多 10 秒）：学生首页队列是 LaunchedEffect
      * 异步加载，waitForIdle 等不到 Room 查询完成。 */
     private fun waitForNode(text: String) {
-        composeRule.waitUntil(10_000) {
-            try {
-                composeRule.onNodeWithText(text, substring = true).assertExists()
-                true
-            } catch (e: AssertionError) {
-                false
+        try {
+            composeRule.waitUntil(10_000) {
+                try {
+                    composeRule.onNodeWithText(text, substring = true).assertExists()
+                    true
+                } catch (e: AssertionError) {
+                    false
+                }
             }
+        } catch (e: ComposeTimeoutException) {
+            // 超时仍未出现：把当前语义树打进失败信息，否则下轮还是不知道
+            // 停在哪个界面（run 46125330942：三处 waitForNode 都超时，
+            // 不知道是没导航、队列为空还是加载中）。
+            val tree = runCatching {
+                composeRule.onRoot().printToString()
+            }.getOrElse { "<语义树读取失败：${it.message}>" }
+            throw AssertionError("waitForNode($text) 10 秒超时，当前界面语义树：\n$tree", e)
         }
     }
 

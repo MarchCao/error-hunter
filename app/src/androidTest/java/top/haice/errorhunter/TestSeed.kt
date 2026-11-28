@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.ParcelFileDescriptor
-import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import top.haice.errorhunter.ai.Analysis
@@ -107,14 +106,15 @@ fun shell(cmd: String) {
         }
 }
 
-/** 向当前获得焦点的窗口注入返回键（系统相机/权限弹窗/相册选择器在前台时用）。
+/** 向当前获得焦点的窗口按返回键（系统相机/权限弹窗/相册选择器在前台时用）。
  *
  * 应用 Activity 处于 paused 时，Espresso.pressBack() 与
  * pressBackUnconditionally() 都会抛 NoActivityResumedException
- *（run 46119061844：pressBackUnconditionally 在 A01:103 仍抛此错，
- * 栈顶 Espresso.java:247）。sendKeyDownUpSync 直接走输入系统，
- * 不依赖应用内有 RESUMED 的 Activity。 */
+ *（run 46119061844：后者在 A01:103 仍抛此错）；sendKeyDownUpSync
+ * 需要 INJECT_EVENTS 权限、测试进程没有（run 46125330942：
+ * SecurityException）。UiDevice 经 UiAutomation 注入，不需要该权限。 */
 fun pressSystemBack() {
-    InstrumentationRegistry.getInstrumentation()
-        .sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    androidx.test.uiautomator.UiDevice.getInstance(
+        InstrumentationRegistry.getInstrumentation(),
+    ).pressBack()
 }

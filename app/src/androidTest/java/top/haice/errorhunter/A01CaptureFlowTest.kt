@@ -12,9 +12,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Before
+import org.junit.FixMethodOrder
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 
 /**
  * A01（模拟器）：首次启动、拍照 Intent 返回、权限拒绝及恢复、相册选图、
@@ -25,6 +27,12 @@ import org.junit.runner.RunWith
  * 本文件只验证：不崩溃、不丢草稿、权限路径提示明确。
  */
 @RunWith(AndroidJUnit4::class)
+// 固定方法顺序：permissionDenied 必须跑在 permissionGranted 之前——
+// 新装应用的 CAMERA 默认未授予，直接走系统弹窗即可，不需要 revoke。
+// revoke/force-stop 都会杀掉应用进程，runner 一律报 Process crashed
+// 并截断后续测试（run 46114832076/46119061844/46125330942 三轮复现，
+// 与 revoke 前是否 force-stop 无关）；pm grant 不杀进程，可保留。
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class A01CaptureFlowTest {
 
     @get:Rule
@@ -68,13 +76,10 @@ class A01CaptureFlowTest {
 
     @Test
     fun permissionDeniedShowsGuidanceWithoutCrash() {
-        // run 46114832076：pm revoke 会杀掉正在运行的应用进程（上一个测试
-        // 的进程还在），随后 runner 报 Process crashed、测试空失败，且
-        // A02 的 4 个测试再没跑起来。先 force-stop 再 revoke，revoke
-        // 时进程已死，就不会杀死任何东西；launchHome 再起新进程。
-        shell("am force-stop ${targetContext().packageName}")
-        shell("pm revoke ${targetContext().packageName} ${Manifest.permission.CAMERA}")
-        Thread.sleep(500)
+        // 不 revoke、不 force-stop：两者都会杀掉应用进程，runner 报
+        // Process crashed 并截断本类余下测试与 A02（三轮复现）。本用例
+        // 靠方法顺序保证跑在 permissionGranted 之前，此时 CAMERA 仍是
+        // 新装默认的未授予状态，直接走系统弹窗即可。
         launchHome().use {
             openCapture()
             clickCaptureButton()

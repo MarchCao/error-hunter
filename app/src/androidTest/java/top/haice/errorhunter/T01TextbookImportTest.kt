@@ -51,7 +51,7 @@ class T01TextbookImportTest {
     }
 
     @Test
-    fun importNormalPdfDedupDeleteAndReimport() = runBlocking {
+    fun importNormalPdfDedup() = runBlocking {
         val repo = container().repository
         val store = container().textbookStore
         val child = repo.getFirstChild()!!
@@ -73,6 +73,27 @@ class T01TextbookImportTest {
         val dup = repo.findTextbookBySha256(child.id, sha)
         assertNotNull("同一文件再次导入应判重命中", dup)
         assertEquals("tb-test-1", dup!!.id)
+    }
+
+    @Test
+    fun deleteThenReimportSamePdf() = runBlocking {
+        // 与 importNormalPdfDedup 拆开：run 46119061844/46125330942 的
+        // libpdfium SIGSEGV 发生在二者合一的用例里，分不清是首次导入
+        // 还是删除后重导入触发；拆开后下轮可定位。
+        val repo = container().repository
+        val store = container().textbookStore
+        val child = repo.getFirstChild()!!
+        val src = File(targetContext().cacheDir, "tb-normal.pdf")
+        val bytes = makePdf(3, src)
+        val sha = Hashing.sha256Hex(bytes)
+
+        val imported = store.importPdf(Uri.fromFile(src), "tb-test-1", "textbook.pdf")
+        assertEquals(3, imported.pageCount)
+        repo.insertTextbook(
+            TextbookEntity("tb-test-1", child.id, "自制数学", "自制", 5, 1, "测试版",
+                sha, imported.relativePath, 3, 0,
+                System.currentTimeMillis(), System.currentTimeMillis()),
+        )
 
         // 删除后重新导入：记录与文件都清掉，可重新导入同一文件。
         repo.deleteTextbook("tb-test-1")

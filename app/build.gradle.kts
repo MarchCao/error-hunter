@@ -90,6 +90,10 @@ dependencies {
     testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    // UiDevice（系统前台返回键）：sendKeyDownUpSync 需要 INJECT_EVENTS
+    // 权限、测试进程没有（run 46125330942：SecurityException）；
+    // UiAutomator 经 UiAutomation 注入，不需要该权限。
+    androidTestImplementation(libs.androidx.test.uiautomator)
     // ui-test-junit4 在 version catalog 中无版本号、依赖 BOM 对齐；BOM 的 platform
     // 约束默认只进 implementation 配置，须在 androidTestImplementation 再声明一次，
     // 否则解析为 androidx.compose.ui:ui-test-junit4:（空版本）而失败。

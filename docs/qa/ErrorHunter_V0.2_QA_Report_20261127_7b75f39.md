@@ -26,6 +26,7 @@
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46119061844（commit `f8dec16`；build 绿；**AOSP 镜像 + 重试生效，两半都真正跑起来**：共 16 个测试执行、9 过 7 失败；A02 仍 0 跑（A01 崩溃截断），见 §6） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46121356868（commit `3c8e2b4`；build 绿，**两半模拟器任务都在编译测试代码时失败、0 测试**：A03 引了不存在的 fetchSemanticsNodes，见 §6） |
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46123341647（commit `a141ffb`；**build 任务失败**：A03 引了不存在的 assertExists——但新加的 compileDebugAndroidTestKotlin 步骤 8 秒就拦住了它，机制已证实有效，见 §6） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46125330942（commit `d703202`；build 绿；两半都跑起来：共 16 测试执行、10 过 6 失败；A04 截图已过，A01/A03 仍失败，T01 崩溃在新模拟器上复现，见 §6） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -169,6 +170,7 @@
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46119061844（commit f8dec16，AOSP + 重试轮）
 - CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46121356868（commit 3c8e2b4，修复验证轮）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46123341647（commit a141ffb，assertExists 修复轮）
+- CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46125330942（commit d703202，UiDevice 前夜轮）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -220,6 +222,7 @@
 - **run 46119061844 AOSP + 重试轮：AOSP 镜像 + 重试生效，两半都真正跑起来（尝试 1 即装上并跑完、尝试 2 逐项复现同一结果，失败是确定性的、不是抖动）。共 16 个测试执行、9 过 7 失败：A01 4 跑 2 过（firstLaunch、systemBack 仍 PASS）2 失败（permissionGranted：pressBackUnconditionally 在 A01:103 仍抛 NoActivityResumedException——该方法内部仍走 ViewInteraction、同样要求 RESUMED Activity；permissionDenied：空失败，随后 Process crashed，A01 另 2 个 + A02 4 个没跑）；a03-a04-t01 12 跑 7 过 5 失败（pinDisabledExit、studentCannotSeeAnswer、pinEnabledExit、screenshotsSaved、importNormalPdf）。** 修复：① TestSeed.shell() 阻塞读完命令输出（根因：executeShellCommand 是异步的，旧版 close() 不等命令完成，launchHome 先启动、force-stop/revoke 随后落地杀掉活进程——logcat 时间线为证）；② 三处系统前台返回键改注入式 sendKeyDownUpSync(KEYCODE_BACK)；③ PinStore 在 API 24/25 用 Mac 手算 PBKDF2-HmacSHA256 回退（与平台输出逐字节一致，PinHashTest JVM 对照）；④ A03 三处进入学生模式后 waitUntil 等节点出现（LaunchedEffect 异步加载，加载完成前队列卡片与退出按钮不存在）；⑤ A04 在 API 24 改用 UiAutomation.takeScreenshot()（captureToImage 依赖的 PixelCopy.request 重载不存在）；⑥ T01 importNormal 的 libpdfium SIGSEGV 本轮不修（见 §8 未解决项）。
 - **run 46121356868 修复验证轮：两半模拟器任务都在编译测试代码时失败（BUILD FAILED in 2m 38s / 2m 40s），0 测试。唯一错误：A03StudentIsolationTest.kt:5 `Unresolved reference: fetchSemanticsNodes`（我方错误：waitForNode 引的符号在 Compose 1.7.0 的 androidx.compose.ui.test 里不存在）。build 任务绿——因为它只编应用 + JVM 单测，androidTest 源码根本没编，错误要等模拟器任务才暴露。** 修复：waitForNode 改用 try/catch + assertExists（同包已证实可编）；build 任务新增 `compileDebugAndroidTestKotlin` 步骤，测试代码坏了直接在 build 任务失败，不再白烧模拟器分钟。
 - **run 46123341647 assertExists 修复轮：build 任务失败——A03StudentIsolationTest.kt:5 `Unresolved reference: assertExists`（我方错误：assertExists 与 assertDoesNotExist 同理，是 SemanticsNodeInteraction 的成员函数，import 本身非法；assertIsDisplayed 才是 Assertions.kt 顶层扩展）。但新加的 compileDebugAndroidTestKotlin 步骤在 build 任务里 8 秒就拦住了它（上一轮要等模拟器任务烧 2.5 分钟才暴露），机制已证实有效。** 修复：删 assertExists 的 import，直接调用成员函数。
+- **run 46125330942 d703202 轮：build 绿（编译检查通过）；两半都跑起来，共 16 测试执行、10 过 6 失败。进展：A04 截图已过（UiAutomation.takeScreenshot 回退有效）、PIN 回退已过（pinEnabledExit 不再抛 NoSuchAlgorithmException）。仍失败 6 个：A01 permissionGranted——sendKeyDownUpSync 抛 SecurityException（INJECT_EVENTS 权限测试进程没有）；A01 permissionDenied——仍空失败 + Process crashed（logcat：force-stop 落地时 UiAutomationConnection.shutdown 抛“Calling from not trusted UID”，即杀进程本身就会让 runner 报崩溃，与 revoke 前是否 force-stop 无关）；A03 三处 waitForNode 10 秒超时（节点始终不出现——异步加载假说不成立，队列数据本身经 todayQueue 直调是通的，问题在界面侧，原因待查）；T01 importNormal——同一 libpdfium SIGSEGV 在新模拟器上复现（tombstone 相同 PC），不是单次抖动。** 修复：① pressSystemBack 改 UiDevice.pressBack()（加 uiautomator 2.3.0 依赖）；② permissionDenied 删 revoke/force-stop、A01 加 @FixMethodOrder 固定顺序（permissionDenied 跑在 permissionGranted 之前，靠新装默认未授予状态走弹窗；pm grant 不杀进程可保留）；③ waitForNode 超时时把当前语义树打进失败信息，下轮可看清停在哪个界面；④ T01 合一用例拆成 importNormalPdfDedup 与 deleteThenReimportSamePdf 两个（定位崩溃在首次导入还是删除后重导入）。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -249,6 +252,10 @@
 | T01 importNormal 原生崩溃（run 46119061844） | importNormalPdfDedupDeleteAndReimport：进程在测试中死掉，空失败；tombstone：libpdfium.so CPDF_Document 构造时 SIGSEGV（fault addr 0x10），经 PdfRenderer.nativeCreate，DefaultDispatch 线程；两次尝试（同一模拟器）都复现；同一轮其他 T01 测试（同路径 importPdf）均过 | **未解决**：应用传给 PdfRenderer 的是完整写盘的有效文件（无截断竞态），崩溃点在系统 libpdfium 内部；根因未定（API 24 pdfium 缺陷或 TCG 伪影），下一轮新模拟器是判别器；本轮不修 |
 | 测试代码编译错误拖到模拟器任务才暴露（run 46121356868） | A03 引了不存在的 fetchSemanticsNodes，两半模拟器任务各白烧约 2.5 分钟编译才失败，0 测试；build 任务绿（它只编应用 + JVM 单测） | waitForNode 改用 try/catch + assertExists；build 任务新增 compileDebugAndroidTestKotlin 步骤，新轮验证 |
 | assertExists 同样不可 import（run 46123341647） | A03 引了不存在的 assertExists——与 assertDoesNotExist 同理，是 SemanticsNodeInteraction 的成员函数；build 任务新增的编译步骤 8 秒就拦住（机制有效），0 测试 | 删 import，直接调用成员函数，新轮验证 |
+| sendKeyDownUpSync 无 INJECT_EVENTS 权限（run 46125330942） | permissionGranted：sendKeyDownUpSync 抛 SecurityException（Injecting to another application requires INJECT_EVENTS permission），测试进程没有该权限 | pressSystemBack 改 UiDevice.pressBack()（uiautomator 2.3.0），新轮验证 |
+| 杀进程本身即报 Process crashed（run 46125330942） | permissionDenied：force-stop 落地时 UiAutomationConnection.shutdown 抛“Calling from not trusted UID”，runner 报 Process crashed 并截断后续测试；revoke 同理——任何杀死应用进程的操作都会触发，与顺序/force-stop 无关 | 删 revoke/force-stop；A01 加 @FixMethodOrder（permissionDenied 跑在 permissionGranted 之前，靠新装默认未授予走弹窗），新轮验证 |
+| A03 waitForNode 10 秒超时（run 46125330942） | 三处进入学生模式后等节点都超时（题干卡片与退出按钮始终不出现）；异步加载假说不成立——todayQueue 经仓库直调是通的（geometry 测试为证），问题在界面侧（没导航/队列为空/加载中三者待分） | waitForNode 超时时把当前语义树打进失败信息，下轮定位 |
+| T01 libpdfium SIGSEGV 在新模拟器复现（run 46125330942） | importNormal：同一 tombstone（CPDF_Document 构造、相同 PC）在新模拟器上复现，非单次抖动；同一轮其他 T01 测试均过 | 拆成 importNormalPdfDedup 与 deleteThenReimportSamePdf 两个用例，下轮定位首次导入还是重导入触发 |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）
