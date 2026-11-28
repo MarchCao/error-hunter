@@ -6,7 +6,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,15 +63,25 @@ class A01CaptureFlowTest {
      * 是只 catch AssertionError：应用 Activity 还在 paused 时
      * assertExists 抛 IllegalStateException（No compose hierarchies），
      * 不接住的话 waitUntil 第一轮就直接 abort、不会重试
-     *（run 46135188265：permissionGranted 恰好死在这里）。 */
+     *（run 46135188265：permissionGranted 恰好死在这里）。
+     * 超时时把当前语义树打进失败信息（run 46137334310：permissionGranted
+     * 等“已取消拍照。”15 秒超时，但失败信息里没有树，分不清是相机没收起、
+     * 还是回来了但文案不对、还是返回键把拍照页也退了）。 */
     private fun waitForText(text: String, timeoutMs: Long = 10_000) {
-        composeRule.waitUntil(timeoutMs) {
-            try {
-                composeRule.onNodeWithText(text, substring = true).assertExists()
-                true
-            } catch (e: Exception) {
-                false
+        try {
+            composeRule.waitUntil(timeoutMs) {
+                try {
+                    composeRule.onNodeWithText(text, substring = true).assertExists()
+                    true
+                } catch (e: Exception) {
+                    false
+                }
             }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val tree = runCatching {
+                composeRule.onRoot().printToString()
+            }.getOrElse { "<语义树读取失败：${it.message}>" }
+            throw AssertionError("等“$text”${timeoutMs}ms 超时，当前界面语义树：\n$tree", e)
         }
     }
 

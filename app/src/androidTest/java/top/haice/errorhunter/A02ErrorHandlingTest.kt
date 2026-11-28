@@ -3,6 +3,7 @@ package top.haice.errorhunter
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -64,14 +65,18 @@ class A02ErrorHandlingTest {
     }
 
     /** 等分析按钮出现（两种文案都算：未配置时带“（未配置 AI）”后缀，
-     * 已配置时不带）。超时则把当前语义树打进失败信息。 */
+     * 已配置时不带）。超时则把当前语义树打进失败信息。
+     * run 46137334310 定案：不能用 onNodeWithText + substring 等——
+     * 提示文案“未点击‘发送给千问分析’前，图片不会上传。”也含同一子串，
+     * 命中 2 个节点会一直抛 AssertionError、等满 10 秒超时（按钮其实
+     * 一直在树里）。改用 onAllNodes 计数，有 1 个就算。 */
     private fun waitForAnalyzeButton() {
         try {
             composeRule.waitUntil(10_000) {
                 try {
-                    composeRule.onNodeWithText("发送给千问分析", substring = true).assertExists()
-                    true
-                } catch (e: AssertionError) {
+                    composeRule.onAllNodesWithText("发送给千问分析", substring = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                } catch (e: Exception) {
                     false
                 }
             }
