@@ -68,14 +68,21 @@ class A01CaptureFlowTest {
 
     @Test
     fun permissionDeniedShowsGuidanceWithoutCrash() {
+        // run 46114832076：pm revoke 会杀掉正在运行的应用进程（上一个测试
+        // 的进程还在），随后 runner 报 Process crashed、测试空失败，且
+        // A02 的 4 个测试再没跑起来。先 force-stop 再 revoke，revoke
+        // 时进程已死，就不会杀死任何东西；launchHome 再起新进程。
+        shell("am force-stop ${targetContext().packageName}")
         shell("pm revoke ${targetContext().packageName} ${Manifest.permission.CAMERA}")
         Thread.sleep(500)
         launchHome().use {
             openCapture()
             clickCaptureButton()
-            // 系统权限弹窗出现；返回键视为拒绝。
+            // 系统权限弹窗出现；返回键视为拒绝。弹窗是系统窗口、应用
+            // Activity 处于 paused，Espresso.pressBack() 会报
+            // NoActivityResumedException，须用 pressBackUnconditionally。
             Thread.sleep(1500)
-            Espresso.pressBack()
+            Espresso.pressBackUnconditionally()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("没有相机权限", substring = true).assertIsDisplayed()
             composeRule.onNodeWithText("从相册选择").assertIsDisplayed()
@@ -89,9 +96,11 @@ class A01CaptureFlowTest {
         launchHome().use {
             openCapture()
             clickCaptureButton()
-            // 系统相机应用打开（虚拟相机）；返回键取消拍照。
+            // 系统相机应用打开（虚拟相机）；返回键取消拍照。此时前台是
+            // 系统相机、应用 Activity 已 paused，pressBack() 报
+            // NoActivityResumedException（run 46114832076，68 秒后失败）。
             Thread.sleep(8000)
-            Espresso.pressBack()
+            Espresso.pressBackUnconditionally()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("已取消拍照。", substring = true).assertIsDisplayed()
             composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
@@ -103,9 +112,11 @@ class A01CaptureFlowTest {
         launchHome().use {
             openCapture()
             composeRule.onNodeWithText("从相册选择").assertIsDisplayed().performClick()
-            // 系统图片选择器打开；返回键取消选择。
+            // 系统图片选择器打开；返回键取消选择。同上，前台是系统应用，
+            // 用 pressBackUnconditionally（该用例在 run 46114832076 因
+            // 进程崩溃没跑到，改法与 permissionGranted 同理）。
             Thread.sleep(6000)
-            Espresso.pressBack()
+            Espresso.pressBackUnconditionally()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("已取消选择。", substring = true).assertIsDisplayed()
         }
