@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -51,7 +52,7 @@ class A03StudentIsolationTest {
         val qid = seedConfirmedQuestion(child.id)
         makeDueToday(qid)
         launchHome().use {
-            composeRule.onNodeWithText("进入学生模式").performClick()
+            enterStudentMode()
             composeRule.waitForIdle()
             // 学生首页今日队列是 LaunchedEffect 异步加载（加载完成前队列卡片
             // 与退出按钮都不存在），须等节点出现再断言，不能只靠 waitForIdle。
@@ -120,7 +121,7 @@ class A03StudentIsolationTest {
     @Test
     fun pinDisabledExitDoesNotPrompt() {
         launchHome().use {
-            composeRule.onNodeWithText("进入学生模式").performClick()
+            enterStudentMode()
             composeRule.waitForIdle()
             waitForNode("退出学生模式")
             composeRule.onNodeWithText("退出学生模式", substring = true).performClick()
@@ -133,6 +134,14 @@ class A03StudentIsolationTest {
 
     /** 等目标文本节点出现（最多 10 秒）：学生首页队列是 LaunchedEffect
      * 异步加载，waitForIdle 等不到 Room 查询完成。 */
+    /** 进学生模式：家长首页的按钮在折叠线以下（语义树为证：按钮
+     * y=660~700，视口高 640），直接 performClick 点不到也不会抛错，
+     * 只会原地不动（run 46130708257：三处 waitForNode 超时时界面仍是
+     * 家长首页）。先滚到可见再点。 */
+    private fun enterStudentMode() {
+        composeRule.onNodeWithText("进入学生模式").performScrollTo().performClick()
+    }
+
     private fun waitForNode(text: String) {
         try {
             composeRule.waitUntil(10_000) {
@@ -161,7 +170,7 @@ class A03StudentIsolationTest {
             container().pinStore.setPinEnabled(true)
         }
         launchHome().use {
-            composeRule.onNodeWithText("进入学生模式").performClick()
+            enterStudentMode()
             composeRule.waitForIdle()
             waitForNode("退出学生模式")
             composeRule.onNodeWithText("退出学生模式", substring = true).performClick()

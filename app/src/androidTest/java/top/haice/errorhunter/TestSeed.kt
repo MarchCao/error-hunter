@@ -5,8 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.Manifest
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import top.haice.errorhunter.ai.Analysis
 import top.haice.errorhunter.ai.AnalyzeImage
@@ -114,7 +118,38 @@ fun shell(cmd: String) {
  * 需要 INJECT_EVENTS 权限、测试进程没有（run 46125330942：
  * SecurityException）。UiDevice 经 UiAutomation 注入，不需要该权限。 */
 fun pressSystemBack() {
-    androidx.test.uiautomator.UiDevice.getInstance(
+    UiDevice.getInstance(
         InstrumentationRegistry.getInstrumentation(),
     ).pressBack()
+}
+
+/** 直接授予 CAMERA（替代 shell pm grant）。
+ *
+ * run 46130708257：shell pm grant 已执行（logcat 有 Pm main 入口），
+ * 但随后请求权限时系统弹窗仍出现——grant 没生效。改用 UiAutomation
+ * 的官方授权 API，不走 shell。 */
+fun grantCameraPermission() {
+    InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+        targetContext().packageName,
+        Manifest.permission.CAMERA,
+    )
+}
+
+/** 点系统权限弹窗的“拒绝”按钮（不要用返回键）。
+ *
+ * run 46130708257：UiDevice.pressBack() 在弹窗前超时
+ *（InteractionController Timed out waiting 1000ms），弹窗没关，
+ * 应用 Activity 处于 paused，断言报 No compose hierarchies。
+ * 点“拒绝”按钮是确定性操作。resourceId 与语言无关；文本作兜底。 */
+fun denyPermissionDialog() {
+    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    val deny = device.wait(
+        Until.findObject(
+            By.res("com.android.packageinstaller:id/permission_deny_button"),
+        ),
+        5_000,
+    ) ?: device.wait(Until.findObject(By.text("DENY")), 2_000)
+        ?: device.wait(Until.findObject(By.text("拒绝")), 2_000)
+        ?: throw AssertionError("系统权限弹窗未出现或找不到“拒绝”按钮")
+    deny.click()
 }

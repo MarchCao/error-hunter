@@ -1,6 +1,5 @@
 package top.haice.errorhunter
 
-import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasText
@@ -57,6 +56,19 @@ class A01CaptureFlowTest {
 
     // “拍照”按钮与底部导航“拍照”页签同名（run 46089141772：onNodeWithText
     // 命中 2 个节点直接失败）。用兄弟节点“从相册选择”精确定位拍照页内的按钮。
+    /** 等目标文本节点出现（最多 10 秒）：系统弹窗/相机收起后应用恢复
+     * 需要时间，waitForIdle 等不到前台窗口切换。 */
+    private fun waitForText(text: String) {
+        composeRule.waitUntil(10_000) {
+            try {
+                composeRule.onNodeWithText(text, substring = true).assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        }
+    }
+
     private fun clickCaptureButton() {
         composeRule.onNode(
             hasText("拍照") and hasAnySibling(hasText("从相册选择")),
@@ -83,33 +95,32 @@ class A01CaptureFlowTest {
         launchHome().use {
             openCapture()
             clickCaptureButton()
-            // 系统权限弹窗出现；返回键视为拒绝。弹窗是系统窗口、应用
-            // Activity 处于 paused，Espresso.pressBack() 会报
-            // NoActivityResumedException，pressBackUnconditionally() 同样会抛（run 46119061844，A01:103），改用注入式返回键。
-            Thread.sleep(1500)
-            pressSystemBack()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText("没有相机权限", substring = true).assertIsDisplayed()
+            // 系统权限弹窗出现；点“拒绝”按钮（不要用返回键：run 46130708257
+            // 里 UiDevice.pressBack() 在弹窗前超时 1000ms，弹窗没关，
+            // 应用 Activity 处于 paused，断言报 No compose hierarchies）。
+            // 弹窗是系统窗口，点完等应用恢复再断言。
+            denyPermissionDialog()
+            waitForText("没有相机权限")
             composeRule.onNodeWithText("从相册选择").assertIsDisplayed()
         }
     }
 
     @Test
     fun permissionGrantedCameraCancelReturnsWithoutCrash() {
-        shell("pm grant ${targetContext().packageName} ${Manifest.permission.CAMERA}")
+        // run 46130708257：shell pm grant 已执行但没生效，请求权限时
+        // 系统弹窗仍出现、相机没打开。改用 UiAutomation 官方授权 API。
+        grantCameraPermission()
         Thread.sleep(500)
         launchHome().use {
             openCapture()
             clickCaptureButton()
             // 系统相机应用打开（虚拟相机）；返回键取消拍照。此时前台是
-            // 系统相机应用打开（虚拟相机）；返回键取消拍照。此时前台是
             // 系统相机、应用 Activity 已 paused，pressBack() 与
             // pressBackUnconditionally() 都报 NoActivityResumedException，
-            // 改用注入式返回键。
+            // 改用 UiDevice 返回键（经 UiAutomation 注入）。
             Thread.sleep(8000)
             pressSystemBack()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText("已取消拍照。", substring = true).assertIsDisplayed()
+            waitForText("已取消拍照。")
             composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
         }
     }

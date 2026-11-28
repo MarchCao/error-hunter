@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -45,9 +46,11 @@ class A02ErrorHandlingTest {
             composeRule.onNodeWithText("拍照录题").performClick()
             composeRule.waitForIdle()
             // 未配置 AI：分析按钮置灰并标明未配置，手动录入可用。
-            composeRule.onNodeWithText("发送给千问分析（未配置 AI）").assertIsDisplayed().assertIsNotEnabled()
-            composeRule.onNodeWithText("手动录入（不联网）").assertIsDisplayed()
-            composeRule.onNodeWithText("未配置 AI 服务", substring = true).assertIsDisplayed()
+            // CaptureScreen 内容超出小屏高度时按钮在折叠线以下，
+            // 先滚到可见再断言（run 46130708257：直接断言报未显示）。
+            composeRule.onNodeWithText("发送给千问分析（未配置 AI）").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            composeRule.onNodeWithText("手动录入（不联网）").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("未配置 AI 服务", substring = true).performScrollTo().assertIsDisplayed()
         }
     }
 
