@@ -2,8 +2,7 @@ package top.haice.errorhunter
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.fetchSemanticsNodes
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -132,8 +131,12 @@ class A03StudentIsolationTest {
      * 异步加载，waitForIdle 等不到 Room 查询完成。 */
     private fun waitForNode(text: String) {
         composeRule.waitUntil(10_000) {
-            composeRule.onAllNodesWithText(text, substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            try {
+                composeRule.onNodeWithText(text, substring = true).assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
         }
     }
 

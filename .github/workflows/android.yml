@@ -31,6 +31,12 @@ jobs:
         run: chmod +x gradlew
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
+      - name: Compile instrumented tests (fail fast on test-code errors)
+        # build 任务此前只编应用 + JVM 单测，androidTest 源码的编译错误
+        # 要等模拟器任务才暴露（run 46121356868：A03 引了不存在的
+        # fetchSemanticsNodes，两半模拟器任务各白烧 2.5 分钟编译才失败）。
+        # 在此先编一次，测试代码坏了直接在这里失败。
+        run: ./gradlew compileDebugAndroidTestKotlin --stacktrace
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
       - name: Run Lint
