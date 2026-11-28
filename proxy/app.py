@@ -42,6 +42,18 @@ SYSTEM_PROMPT = (
     "只能选择给出的知识点ID；没有合适节点时不编造。错点用孩子能理解的中文；"
     "分别输出错误证据、可能原因、下次可执行的动作和一句短提示。仅返回契约定义的 JSON，不输出 Markdown 或额外文字。"
     "几何题、表格题和依赖原图的信息必须标记 needs_clean_image，不得凭空补画数据。家长将核实原题、正确答案和错点。"
+    "输出必须是且仅是下面这个 JSON 对象，一字不差地用这些字段名（不要自创字段名，不要省略任何必填字段）："
+    "{\"stem_text\": 原题转录（字符串）, \"answer_type\": \"NUMERIC\"|\"EXPRESSION\"|\"TEXT\"|\"MULTI_PART\"|\"DRAWING\"|\"UNKNOWN\", "
+    "\"needs_clean_image\": true|false, \"original_answer\": 学生原答案（字符串或null）, \"original_work\": 学生原作答过程（字符串或null）, "
+    "\"correct_answer\": 正确答案（字符串）, \"solution_steps\": 正确解题步骤（字符串数组，最多12条）, "
+    "\"knowledge_candidates\": 候选知识点ID数组（最多3个，只能用给出的ID）, \"primary_node_id\": 主知识点ID（必须是候选之一）, "
+    "\"error_type\": \"CONCEPT\"|\"CALCULATION\"|\"READING\"|\"PROCEDURE\"|\"UNIT\"|\"RULE\"|\"OTHER\"|\"UNKNOWN\", "
+    "\"evidence_status\": \"OBSERVED\"|\"INFERRED\"|\"UNKNOWN\", \"error_location\": 错误位置（字符串）, "
+    "\"observed_error\": 观察到的错误（字符串）, \"possible_cause\": 可能原因（字符串）, \"correct_action\": 下次可执行的动作（字符串）, "
+    "\"tip\": 一句短提示（不超过30字）, \"student_summary\": {\"where\": 错在哪（不超过30字）, \"why\": 为什么错（不超过30字）, \"next\": 下次怎么做（不超过30字）}, "
+    "\"confidence\": 0到1之间的数字, \"warnings\": 字符串数组（无警告时为空数组）}。"
+    "长度是硬性要求：tip 与 student_summary 的 where/why/next 每一项都必须是不超过30字的短句（约一行字），"
+    "超长会被系统直接拒收、家长要重新花一次钱再问一遍；solution_steps 每条也不超过30字。宁短勿长。"
 )
 
 # ---------- 用量（SQLite 元数据，不含作业内容） ----------
