@@ -93,15 +93,19 @@ jobs:
     #   退出码取的是 tee（恒为 0），且 requirements.txt 本就没有 pytest，
     #   导致 run 46019892446 的 build 全绿、代理测试实际一次没跑。修复：步骤内
     #   `set -o pipefail`，并显式安装 pytest（见 Run proxy contract tests）。
-    # - run 46097094796（2026-11-28）：拆分后的两半也双双跑满 60 分钟被
-    #   取消，0 产物、日志取不到。上轮全量 4 个测试约 6 分钟跑完，半套
-    #   （10–12 个测试）按此速度应在 35 分钟内跑完；两半同时超时说明
-    #   不是“套件太长”，而是某处挂死（或 --tests 过滤未生效、两半实际
-    #   各跑了全量——无日志无法区分）。诊断：本轮只跑 A01 与 A02 各一
-    #   个类（两个并行任务），A02 无相机/权限/系统 UI 流程、最干净；
-    #   若 A02 通过而 A01 挂死，则挂点在 A01 的权限/相机流程；若两半
-    #   都挂死，则挂点在公共环节（启动/安装/测试 APK/共用 setUp）。
-    #   诊断完成后按结果恢复正常矩阵。
+    # - run 46102489030（2026-11-28，诊断轮）：diag-a01（A01 6 个）与
+    #   diag-a02（A02 4 个）两个单类任务也双双跑满 60 分钟被取消，0 产
+    #   物、日志 404。A02 无相机/权限/系统 UI 流程，4 个测试也挂满一小
+    #   时，挂点不在任何具体测试类——在公共环节（启动/安装/测试 APK/
+    #   共用 setUp）或环境本身。注意：上轮 46089141772（6dd9ab9）4 个测
+    #   试约 6 分钟跑完；回归窗口 6dd9ab9→0b06fa0 只有 A01 测试选择器改
+    #   动 + logcat 导出步骤，两者都不可能让 A02 单跑挂死，故更可能
+    #   是环境侧变化（TCG/模拟器镜像/emulator-runner）而非代码。
+    #   诊断 2：只跑 A02 的一个方法，并给 gradlew 加 timeout 1500 秒
+    #   （25 分钟）——超时则步骤失败而非任务取消，if: always() 的
+    #   logcat/XML 上传步骤才能跑到、留下部分证据；否则每次取消都
+    #   是 0 证据。单个方法也挂死，则挂点在启动/安装/setUp，不在测
+    #   试体；单个方法通过，则挂点在 A02 其余方法或类间状态。
     if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
@@ -112,15 +116,8 @@ jobs:
             arch: x86_64
             tcg: 'yes'
             boot-timeout: 1200
-            group: diag-a01
-            tests: --tests "top.haice.errorhunter.A01CaptureFlowTest"
-          - api: 24
-            os: ubuntu-latest
-            arch: x86_64
-            tcg: 'yes'
-            boot-timeout: 1200
-            group: diag-a02
-            tests: --tests "top.haice.errorhunter.A02ErrorHandlingTest"
+            group: diag-one
+            tests: --tests "top.haice.errorhunter.A02ErrorHandlingTest#unconfiguredShowsManualEntryAndDisablesAi"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -144,7 +141,11 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: ${{ matrix.boot-timeout }}
           emulator-options: -no-snapshot-save -no-window -no-audio
-          script: ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
+          # timeout 1500（25 分钟）是关键：gradlew 挂死时步骤失败而非任务
+          # 被取消，if: always() 的 logcat/XML 上传步骤才能跑到、留下部
+          # 分证据；否则每次 60 分钟取消都是 0 证据（run 46091164210 /
+          # 46097094796 / 46102489030 三轮皆如此）。
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
       # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
       # 每次都导出 logcat，崩溃时才有证据。
