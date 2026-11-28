@@ -9,10 +9,11 @@
 
 | 项 | 内容 |
 |---|---|
-| 候选 Commit | `7b75f39`（分支 `v0.2`；含核心库脱糖修复，代码与 `2b6bd73` 相比仅增脱糖配置）；最新验证 commit `0f76ad7`（仅改 androidTest 2 处 import，主代码未动，APK 见 §2 新增行） |
+| 候选 Commit | `7b75f39`（分支 `v0.2`；含核心库脱糖修复，代码与 `2b6bd73` 相比仅增脱糖配置）；最新验证 commit `ef05847`（主代码与 7b75f39 相同，仅工作流修复 + adb 超时，见 §7；APK 见 §2 新增行） |
 | PR | https://github.com/MarchCao/error-hunter/pull/1（draft，禁止直接合 main） |
 | CI Run（PR） | https://github.com/MarchCao/error-hunter/actions/runs/46008290865 |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46019892446（commit `0f76ad7`；主代码与 7b75f39 相同，仅修仪器测试 2 处 import，见 §7） |
+| CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46085305077（commit `ef05847`；主代码与 7b75f39 相同，仅工作流修复，见 §7） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -28,6 +29,9 @@
 | versionName / versionCode | 0.2.0 / 2 |
 | APK 文件（0f76ad7） | `error-hunter-v0.2-0f76ad7.apk`（由 CI run 46019892446 的 `error-hunter-debug-apk` artifact 取回；主代码与 7b75f39 相同，仅 androidTest import 改动） |
 | 大小（0f76ad7） | 11,488,371 字节 |
+| APK 文件（ef05847） | `error-hunter-v0.2-ef05847.apk`（由 CI run 46085305077 的 `error-hunter-debug-apk` artifact 取回；主代码与 7b75f39 相同） |
+| 大小（ef05847） | 11,488,371 字节 |
+| SHA-256（ef05847） | `8194762fcfcceb5c7cc51be64a6533dda970c4d35b11b44d711e42c8756fc102` |
 | SHA-256（0f76ad7） | `085730247b9f629311ad22f4e5b42d63710a3ffcb15e8839fb4e3bd984ba24d8` |
 | 基线 V0.1（固定） | CI run 45991004826 ✅，单元测试 29/29；APK 11MB，SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63` |
 
@@ -35,7 +39,7 @@
 
 | 层 | 内容 | 结果 |
 |---|---|---|
-| B01 | 构建、JVM 单测、Lint、代理单测 | build ✅（run 46019892446，0f76ad7，原始 XML 核对）；JVM 单测 **44/44**；Lint 0 错误（64 警告）；代理单测：**CI 从未真正跑过**（见 §4 更正，本地 20 passed 仍有效） |
+| B01 | 构建、JVM 单测、Lint、代理单测 | build ✅（run 46085305077，ef05847，原始 XML/日志核对）；JVM 单测 **44/44**；Lint 0 错误（64 警告）；代理单测：**20 passed（CI 首次真正跑通，见 §4）** |
 | A01 | 模拟器：首次启动、拍照 Intent、权限、相册、裁剪、旋转、系统返回、进程重启 | TBD |
 | A02 | 模拟器：AI 异常降级、手动录入、并发/反序/重建不串题、重复提交幂等 | TBD |
 | A03 | 模拟器：学生端防泄漏、几何题隔离、PIN 开关 | TBD |
@@ -50,10 +54,10 @@
 
 | 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
 |---|---|---|---|---|---|
-| B01-构建 | `./gradlew assembleDebug`（CI） | 成功出 APK | 成功；APK 11,488,371 字节，SHA-256 `08573024…`（见 §2） | CI run 46019892446 build 任务（commit 0f76ad7） | PASS |
-| B01-JVM 单测 | `./gradlew testDebugUnitTest`（CI） | 全部通过 | **44/44 通过，0 失败**（原始 XML 逐项核对：AiGateTest 8、BackupCryptoTest 4、HashingTest 2、KnowledgeTreeValidatorTest 7、MigrationTest 2、MockAnalyzerTest 3、ReviewEngineTest 7、TextbookModuleTest 6、ThemeContrastTest 5） | `unit-test-reports` artifact（run 46019892446） | PASS |
-| B01-Lint | `./gradlew lintDebug`（CI） | 无错误 | 0 错误（64 警告），构建通过 | `lint-report` artifact（run 46019892446） | PASS |
-| B01-代理单测 | `python -m pytest proxy/test_proxy.py -v`（CI + 本地） | 全部通过 | **更正：CI 轮次中代理测试从未真正执行。** run 46019892446 的 `proxy-test-log` 只有一行 `No module named pytest`——`proxy/requirements.txt` 只有 fastapi/uvicorn/httpx/pydantic，没有 pytest；且步骤用 `pytest … \| tee`，管道退出码取的是 tee（恒 0），失败被吞，build 任务仍标 success。本地 **20 passed**（2026-11-27，`.venv/bin/python -m pytest test_proxy.py -q`）仍有效，但 CI 证据缺失。已修工作流（`set -o pipefail` + 显式安装 pytest），以新轮重跑为准。 | `proxy-test-log` artifact（run 46019892446，仅 216 字节）；本地命令见 §5 | **NOT RUN（CI）**；PASS（本地） |
+| B01-构建 | `./gradlew assembleDebug`（CI） | 成功出 APK | 成功；APK 11,488,371 字节，SHA-256 `8194762f…`（见 §2） | CI run 46085305077 build 任务（commit ef05847） | PASS |
+| B01-JVM 单测 | `./gradlew testDebugUnitTest`（CI） | 全部通过 | **44/44 通过，0 失败**（原始 XML 汇总，0 失败/0 错误/0 跳过，与上轮同分布） | `unit-test-reports` artifact（run 46085305077） | PASS |
+| B01-Lint | `./gradlew lintDebug`（CI） | 无错误 | 0 错误（64 警告），构建通过 | `lint-report` artifact（run 46085305077） | PASS |
+| B01-代理单测 | `python -m pytest proxy/test_proxy.py -v`（CI + 本地） | 全部通过 | **已验证：run 46085305077 的 `proxy-test-log` 为完整 pytest 输出，20 个用例全部 PASSED，`20 passed, 1 warning in 0.61s`（pytest 9.2.0）。**此前更正（run 46019892446 的 log 只有一行 `No module named pytest`，CI 从未跑过）已由工作流修复（`set -o pipefail` + 显式安装 pytest）解决。本地 20 passed 与之一致。 | `proxy-test-log` artifact（run 46085305077，981 字节）；本地命令见 §5 | **PASS（CI + 本地）** |
 
 ### A01（模拟器：相机 / 权限 / 相册 / 进程重启）
 
@@ -135,6 +139,7 @@
 - PR：https://github.com/MarchCao/error-hunter/pull/1
 - CI run（PR）：https://github.com/MarchCao/error-hunter/actions/runs/46008290865
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46019892446（commit 0f76ad7）
+- CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46085305077（commit ef05847）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -145,6 +150,7 @@
 - 构建：Gradle Wrapper + 锁定环境（AGP 8.5.2 / Kotlin 1.9.24 / serialization 1.6.3 / Room 2.6.1 / Compose BOM 2024.06.00，minSdk 24 / targetSdk 34），未为测试升级。
 - 模拟器：GitHub Actions `reactivecircus/android-emulator-runner@v2`，API 24（ubuntu-latest，TCG 软模拟）与 API 34（macOS，arm64-v8a 镜像）。API 24 在 TCG 下可正常启动；API 34 在 TCG 下 1200 秒内未完成启动（run 46008290865 boot 超时），故改走 macOS runner——分钟按 10 倍计费（约 15 分钟任务 ≈ 150 计费分钟），成本影响见 §8。Linux runner 无 KVM（action 报告硬件加速不可用，以 `-accel off` 启动即被模拟器拒绝）。
 - **API 34 在 macOS 上同样无法启动（run 46014921637 与 46019892446 两轮相同报错）**：macos-latest（macos-26-arm64，Hosted Compute Agent）上模拟器启动即报 `HVF error: HV_UNSUPPORTED`、`qemu-system-aarch64-headless: failed to initialize HVF: Invalid argument`，adb 始终找不到设备，空等 1200 秒 boot 超时。该镜像舰队不暴露 HVF，非偶发；2026-11-28 起改 pin macos-15 并把 macOS 的 boot 超时收紧为 300 秒（见 §7）。API 24 本轮编译已通过（2 处 import 修复有效），模拟器已启动，但在安装 APK 时 `ShellCommandUnresponsiveException`（设备无响应），0 个测试执行，属 TCG 基础设施问题（见 §8）。
+- **run 46085305077 更新**：macos-15 第三轮仍报相同的 `HVF error: HV_UNSUPPORTED`（23:59:09 启动即死，300 秒超时后失败，仅烧 5 分钟），确认该舰队两个镜像均无 HVF；**API 34 模拟器已放弃**，矩阵只剩 API 24，API 34 行为改由 API 24 模拟器 + 真机 5 分钟验收覆盖（见 §8）。API 24 第二轮仍在安装阶段失败（`Failed to install split APK(s)` + `ShellCommandUnresponsiveException`，安装任务从 00:04:28 挂到 00:11:08 约 6.5 分钟后失败，0 测试；AGP 默认 adb 超时 5 分钟是可疑点，已在 `app/build.gradle.kts` 加 `adbOptions.timeOutInMs = 15 分钟`，新轮验证）。
 - **run 46008290865 的 API 24 任务“success”是假绿**：`compileDebugAndroidTestKotlin` FAILED（3 处未解析引用）、`BUILD FAILED`，但任务结论为 success。根因是工作流脚本按行拆成多个 `sh -c` 执行，跨行 shell 变量不保留，`exit $TEST_EXIT` 在新 shell 里展开为空→ exit 0，失败被吞掉。已改为单行脚本，失败正常传播；本报告只认有原始报告/日志佐证的结论，不认该轮的 API 24“success”。
 - 模拟器相机为虚拟相机/系统相机应用，不是真实相机；“拍照成功返回真实照片”与“系统打印预览”留给最终真机验收。
 - 固定小数除法结果钉住：3.6 ÷ 0.4 = 9，节点 M_DEC_DIV_02（MockAnalyzerTest、代理测试、Q01 契约测试均断言）。
@@ -161,6 +167,9 @@
 - 旧轮 46006599012 / 46006607897 因 docs-only 提交 supersede 已取消；轮 46006980947（PR）因脱糖修复 supersede 已取消，其 build 同样因 Lint 14 个 NewApi 失败。
 - run 46014921637 emulator (24) 失败：androidTest 编译仅剩 2 处 Unresolved reference——`onAllNodesWithText`（A01:108）、`assertDoesNotExist`（A03:4）。d843298“补 ui-test 依赖”未命中根因：依赖本就经 ui-test-junit4 传递到位（`onNodeWithText` 等均正常解析）。真因经 Compose 1.7.0 官方源码核对：① `onAllNodesWithText` 是 `SemanticsNodeInteractionsProvider` 的扩展函数，须显式 import；② `assertDoesNotExist` 是 `SemanticsNodeInteraction` 的成员函数，import 该符号本身即非法，删 import 即可。修复：commit 0f76ad7（A01 补 import、A03 删 import）。本轮（46019892446）编译已通过，证实根因正确。
 - run 46019892446 emulator (24) 失败：编译通过、模拟器已启动，但安装 APK 时 `Failed to install split APK(s)` + `ShellCommandUnresponsiveException`（adb shell 无响应），原始 XML 显示 tests=0，一题未跑。属 TCG 基础设施问题，非代码失败；新轮重跑观察。
+- run 46085305077 emulator (24) 失败（同一点第二轮）：安装任务从 00:04:28 挂到 00:11:08（约 6.5 分钟）后同样 `ShellCommandUnresponsiveException`，0 测试。AGP 默认 adb 超时为 5 分钟，与挂死时长吻合；修复：`app/build.gradle.kts` 加 `adbOptions.timeOutInMs = 15L * 60L * 1000L`，新轮验证安装能否在放宽的超时内完成。
+- run 46085305077 emulator (34) 失败（第三轮，macos-15）：启动 5 秒后即 `HVF error: HV_UNSUPPORTED`，300 秒超时失败。确认 macos-26 与 macos-15 两个镜像的舰队均无 HVF；修复：**从矩阵删除 API 34**，停止白烧 10 倍计费的 macOS 分钟；API 34 覆盖改由 API 24 模拟器 + 真机验收，见 §8。
+- run 46085305077 build：代理测试首次在 CI 真正跑通（`20 passed, 1 warning in 0.61s`，pytest 9.2.0），pipefail 修复有效；JVM 单测 44/44、Lint 0 错误。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -174,9 +183,9 @@
 | A04-系统打印预览 NOT RUN | 打印预览链路无设备证据 | 同次真机验收补测（如需打印）；安装前检查签名兼容与可用备份，不得让家长卸载或清数据 |
 | A04-整机覆盖安装 NOT RUN | 从 V0.1 覆盖安装保留数据未在整机验证（迁移逻辑已有 MigrationTest） | 真机验收前检查签名兼容与可用备份；覆盖安装后核对错题/映射/复习历史 |
 | T01-加密 PDF NOT RUN | 加密样本导入路径未验证 | 有加密样本工具后再补，或以损坏样本的失败路径为近似证据（不冒充） |
-| API 34 模拟器连续两轮无法启动 | macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`（run 46014921637、46019892446 相同），模拟器进程启动即死，0 测试；macOS 分钟按 10 倍计费 | 已改 pin macos-15 + boot 超时收紧为 300 秒，新轮验证；若仍报 HV_UNSUPPORTED，则 API 34 模拟器放弃，改由 API 24 模拟器 + 真机 5 分钟验收覆盖 API 34 行为（由小g裁决） |
-| API 24 模拟器安装阶段失败 | run 46019892446：编译通过、模拟器已启动，安装 APK 时 adb shell 无响应，0 测试；属 TCG 基础设施问题 | 新轮重跑观察；若反复出现，评估安装重试或加长等待 |
-| B01 代理单测 CI 从未跑过 | `requirements.txt` 无 pytest + `\| tee` 吞退出码，build 假绿；本地 20 passed 不变 | 工作流已修（pipefail + 显式安装 pytest），新轮验证 CI 的 20 passed |
+| API 34 模拟器已放弃 | macos-26 与 macos-15 两个镜像、三轮（run 46014921637、46019892446、46085305077）全部 `HVF error: HV_UNSUPPORTED`，模拟器启动即死，0 测试；该舰队不暴露 HVF，非偶发 | 已从矩阵删除，不再烧 macOS 分钟；API 34 行为改由 API 24 模拟器 + 真机 5 分钟验收覆盖（由小g裁决：接受或另寻设备/服务） |
+| API 24 模拟器安装阶段两轮失败 | run 46019892446 与 46085305077 均在安装 APK 时 adb shell 无响应（约 6.5 分钟后失败），0 测试；AGP 默认 adb 超时 5 分钟是可疑点 | 已加 `adbOptions.timeOutInMs = 15 分钟`，新轮验证；若仍失败，评估安装重试/更轻镜像/只认真机验收 |
+| B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）
 

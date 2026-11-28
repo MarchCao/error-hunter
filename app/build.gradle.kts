@@ -18,6 +18,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // CI 仪器测试：TCG 软模拟下安装 11MB APK（含 Compose/Room 的 dexopt）
+    // 极慢，AGP 默认的 adb 超时（5 分钟）会在安装中途断开（run 46019892446、
+    // 46085305077 两轮均在安装阶段 ShellCommandUnresponsiveException，
+    // 约 6.5 分钟后失败，0 测试）。放宽到 15 分钟，让慢安装有机会完成；
+    // 真机安装不受此影响（本来就快）。
+    adbOptions {
+        timeOutInMs = 15L * 60L * 1000L
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

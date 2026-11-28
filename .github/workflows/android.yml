@@ -78,12 +78,11 @@ jobs:
     # - API 24 在 ubuntu-latest 上跑，Linux runner 无 KVM，用 ANDROID_I_WANT_MY_TCG=yes
     #   强制 TCG 软模拟（run 46008290865：API 24 正常启动；API 34 在 TCG 下 1200 秒
     #   内未完成启动，boot 超时，故 API 34 改走 macOS runner 的 HVF 硬件加速）。
-    # - API 34 走 macOS 的 HVF 在 macos-latest（macos-26-arm64，Hosted Compute
-    #   Agent）上连续两轮失败：模拟器启动即报 `HVF error: HV_UNSUPPORTED`、
-    #   `failed to initialize HVF`，随后空等 1200 秒 boot 超时（run 46014921637、
-    #   46019892446 相同报错）。该镜像舰队不暴露 HVF，非偶发；2026-11-28 起改 pin
-    #   macos-15（上一代 runner 镜像，HVF 历史可用），boot 超时按矩阵拆分
-    #   （macOS 300 秒足够，TCG 的 API 24 保留 1200 秒），失败不再白烧 20 分钟。
+    # - API 34 模拟器已放弃（2026-11-28）：macos-26 与 macos-15 两个镜像、
+    #   三轮（run 46014921637、46019892446、46085305077）全部在模拟器启动时
+    #   报 `HVF error: HV_UNSUPPORTED`，该舰队不暴露 HVF，非偶发；继续跑
+    #   只会白烧 10 倍计费的 macOS 分钟。API 34 行为改由 API 24 模拟器 +
+    #   真机 5 分钟验收覆盖，见 QA 报告 §8，由小g裁决；矩阵只剩 API 24。
     # - macOS runner 分钟按 10 倍计费（约 15 分钟任务 ≈ 150 计费分钟），已在 QA 报告
     #   与最终汇报中说明成本影响；API 34 在 macOS arm64 上须用 arm64-v8a 镜像。
     # - 失败必须传播：android-emulator-runner 把 script 按行拆成多个 sh -c 执行，
@@ -104,11 +103,6 @@ jobs:
             arch: x86_64
             tcg: 'yes'
             boot-timeout: 1200
-          - api: 34
-            os: macos-15
-            arch: arm64-v8a
-            tcg: ''
-            boot-timeout: 300
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
