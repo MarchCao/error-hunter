@@ -1,15 +1,20 @@
 # 错题猎人 V0.2 QA 报告
 
-> 报告命名：`ErrorHunter_V0.2_QA_Report_20261127_7b75f39.md`
+> 报告命名：`ErrorHunter_V0.2_QA_Report_20261127_9506d8f.md`
 > 任务单：`docs/project-spec.txt`（Google Doc 1sU6k6IenXaYTm14-Yjn37oqpxwZSfRwK）
 > 本报告交小g独立审核，不经家长转述。Mock / 真千问 / 模拟器 / 设备明确分开；
 > 失败或缺证据不得标绿。
+>
+> **本版为预审稿（2026-11-28，commit `9506d8f`）**：ConfirmRegressionTest 两项
+> 尚未运行（见 §4），只交报告、不交包——无与本报告同 SHA 的 APK（CI 额度用完，
+> `9506d8f` 未构建），不覆盖旧包，不承诺可升级。
 
 ## 1. 候选版本
 
 | 项 | 内容 |
 |---|---|
 | 候选 Commit | `7b75f39`（分支 `v0.2`；含核心库脱糖修复，代码与 `2b6bd73` 相比仅增脱糖配置）；最新验证 commit `0b06fa0`（主代码与 7b75f39 相同，仅工作流/测试修复，见 §7；APK 见 §2 新增行） |
+| 候选 Commit（最新，预审稿） | `9506d8f`（ConfirmRegressionTest 回归用例 + 本报告预审稿；主代码与 7b75f39 相同，仅测试/工作流/报告，见 §7；无同 SHA 的 APK，见 §2） |
 | PR | https://github.com/MarchCao/error-hunter/pull/1（draft，禁止直接合 main） |
 | CI Run（PR） | https://github.com/MarchCao/error-hunter/actions/runs/46008290865 |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46019892446（commit `0f76ad7`；主代码与 7b75f39 相同，仅修仪器测试 2 处 import，见 §7） |
@@ -37,6 +42,7 @@
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46142376214（commit `bc8b2c2`；build 绿；两半都跑起来：共 23 测试执行、22 过 1 失败；a03-a04-t01 整半 13 个全过（第六轮）；只剩 A01 permissionGranted，见 §7） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46143978613（commit `927fc15`；**build 失败**：E2EProxyTest 引了不存在的 assertDoesNotExist import，compileDebugAndroidTestKotlin 5 秒拦住，见 §7） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46146114938（commit `a7c21a0`；**success**：两半都跑起来，共 23 测试执行、22 过 0 失败 1 跳过——A01 permissionGranted 按设计跳过（模拟器相机返回限制），见 §7） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46154670486（commit `4b38d61`；三个 job 启动 2 秒失败、steps 为空，注解为 spending limit，见 §7） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -59,6 +65,7 @@
 | 大小（6dd9ab9） | 11,488,263 字节 |
 | SHA-256（6dd9ab9） | `730e30eebd91300d77156d6e2bd5ca6a2dd2e1d472d7e2e369d2979b4a0eedaa` |
 | APK 文件（0b06fa0） | `error-hunter-v0.2-0b06fa0.apk`（由 CI run 46091164210 的 `error-hunter-debug-apk` artifact 取回；主代码与 6dd9ab9 相同，仅测试/工作流修复） |
+| APK 文件（9506d8f） | **无**——CI 额度用完，`9506d8f` 未构建、无 artifact；本预审稿只交报告，不交包，不覆盖旧包，不承诺可升级 |
 | 大小（0b06fa0） | 11,488,263 字节 |
 | SHA-256（0b06fa0） | `77830af7d58405893dbd80bc60b08cd943b2f35bbbe375c5772936e9722d9c20` |
 | SHA-256（0f76ad7） | `085730247b9f629311ad22f4e5b42d63710a3ffcb15e8839fb4e3bd984ba24d8` |
@@ -74,6 +81,7 @@
 | A03 | 模拟器：学生端防泄漏、几何题隔离、PIN 开关 | TBD |
 | A04 | 模拟器：学生版/家长版 PDF、截图可读性 | TBD |
 | Q01 | 代理契约（测试替身）+ 真实千问 | 契约：代理测试 20 passed（本地实测，见 §5）；真实千问 3 题：**PASS**（3/3 判定与节点正确，见 §4；Q1 解释有算术小瑕疵，已如实记录） |
+| ConfirmRegression | 确认页回归（run 46148255433 崩溃复现）：Activity 开着时核对落库 + 确认返回后立刻重建重开 | **NOT RUN**（本地无模拟器，0 项执行；CI 额度用完待跑；独立入口已备，见 §7） |
 | T01 | 自制 PDF 教材测试 | TBD |
 | T02 | 真实教材 | **BLOCKED**（教材未到位，不拖住无教材核心包） |
 
@@ -163,6 +171,15 @@
 |---|---|
 | 真实教材可读性、页数、渲染、目录/正文偏移、跨章节跳转 | **BLOCKED**（真实教材未到位；不拖住无教材核心包。教材整本不进仓库/CI/千问；到位后本地跑并记录出版社、年级、上下册、版次、来源文件名与 SHA-256） |
 
+### ConfirmRegression（确认页回归，新增，run 46148255433 崩溃复现）
+
+| 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
+|---|---|---|---|---|---|
+| ConfirmRegression-confirmPersistsWhileActivityOpen | 合成草稿走“手动录入（不联网）”进确认页，填表点确认、回拍照页；Activity 开着时按题 ID 核对状态 CONFIRMED、错点卡内容、复习状态仅一条；关 Activity 不 sleep | 落库正确；关 Activity 不崩 | 未执行：本地无模拟器（无 system-image、无 adb、无 /dev/kvm、可用内存约 382MB），0 项执行；CI 额度用完待跑 | 复现脚本 `app/src/androidTest/java/top/haice/errorhunter/ConfirmRegressionTest.kt`（9506d8f） | **NOT RUN** |
+| ConfirmRegression-confirmSurvivesActivityRecreate | 同上确认后立刻 `recreate()`，从错题本打开同一题 | 无崩溃、内容不丢、“正确答案：9”可见 | 未执行（同上） | 同上 | **NOT RUN** |
+
+独立入口：`confirm-regression` 任务（workflow_dispatch，只筛 `ConfirmRegressionTest`，与 e2e 分开，不起代理、不调千问、不用 Secret；needs: build 先编译；一台 API 24 模拟器跑两项；验收附两条具名测试的 XML 与设备关闭前的 logcat）。小g 预审 9506d8f 指出旧矩阵白名单里没有该类、e2e 只跑 E2EProxyTest，额度重置后原样跑矩阵即使绿也不会验证这个崩溃，故单独立口。
+
 ## 5. 原始证据链接
 
 - PR：https://github.com/MarchCao/error-hunter/pull/1
@@ -193,6 +210,7 @@
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46146114938（commit a7c21a0，import 修复轮——success，22 过 1 跳过）
 - 端到端 run（workflow_dispatch）：https://github.com/MarchCao/error-hunter/actions/runs/46146111415（commit a7c21a0，第一次 e2e——测试失败，代理侧已跑通一次真实调用，见 §7）
 - 端到端 run（workflow_dispatch）：https://github.com/MarchCao/error-hunter/actions/runs/46148255433（commit fca60fd，第二次 e2e——确认入库已成功，崩在 Activity 销毁时，见 §7）
+- CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46154670486（commit 4b38d61，三个 job 启动 2 秒失败，注解 spending limit，见 §7）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -261,6 +279,9 @@
 - **run 46150447574 / 46150452222 / 46152608056（9638f00，第三次 e2e 触发及 PR 轮）：CI 未启动，0 测试。三个 run（push/PR/dispatch）+ 一次 rerun + 一次新触发，全部任务都在启动约 2 秒后失败，steps 为空、无日志、日志包为空、check-run 无任何注解；GitHub Status 当时显示全部正常。代码侧无从解释：9638f00 只改了 E2EProxyTest 与 QA 报告，未动 workflow，且同一 workflow 在 26 分钟前的 fca60fd 轮是绿的。已核实原因：用户 Billing 截图（2026-11-28 23:27）显示 11 月 Linux 用量 1,462.67 分钟（11/27：305 分钟；11/28：1,157.67 分钟）、macOS 52 分钟（11/27：45 分钟；11/28：7 分钟），macOS 按 10 倍计 520 分钟，合计约 1,983 分钟，免费额度 2,000 分钟基本用完；22:36 起任务在分配 runner 前被拦下。** 处置：加付款方式后按量计费（Linux $0.006/分钟、macOS $0.062/分钟，一次 e2e 约 $0.15–0.30）或等 12 月 1 日额度重置，恢复后重新触发；9638f00 的修复本身已推送，无需改代码。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
+- **run 46154670486 注解已查（4b38d61）：GitHub 原文 spending limit（“recent account payments have failed or your spending limit needs to be increased”），三个 job 启动 2 秒失败、steps 为空；与 Billing 用量结论一致（11 月约 1,983/2,000 分钟）。** 处置：9506d8f 推送触发的新一轮 PR 同样会因额度启动失败，不是代码问题；额度恢复（加付款方式或 12 月 1 日重置）后重新触发。
+- **确认页回归用例（9506d8f）：按 PR 最新指令（本地回归，不等额度重置）写 ConfirmRegressionTest 两用例：合成草稿、不联网、不调千问；Activity 开着时按题 ID 核对 CONFIRMED/错点卡/复习状态仅一条，关 Activity 不 sleep；确认返回后立刻 recreate 从错题本重开核对。** 本地 0 项执行：无 system-image、无 adb、无 /dev/kvm、可用内存约 382MB；Gradle wrapper 下不到 8.7（Java TCP 被沙箱挡）；本地 .m2 是电视项目版本，缺 error-hunter 依赖；静态核对已做（括号平衡、import 对照 API 清单、DAO/实体字段名、全量标签文本）；结果已回帖 PR #1。
+- **小g 预审 9506d8f：独立回归入口缺失：小g 核对 android.yml：两组 API 24 矩阵用类名白名单，都没有 ConfirmRegressionTest；e2e 任务只跑 E2EProxyTest（会调千问）；额度重置后原样跑矩阵即使绿也不会验证这个崩溃。** 修复：新增 confirm-regression 任务（workflow_dispatch，只筛 ConfirmRegressionTest，与 e2e 分开，不起代理、不调千问、不用 Secret；needs: build 先编译；一台 API 24 模拟器跑两项；安装抖动沿用矩阵同款重试一次；上传具名 XML + logcat）；离线已备，未执行。
 
 ## 8. 未解决问题、影响及下一步
 
@@ -313,7 +334,9 @@
 | 确认入库后关 Activity 崩（run 46148255433） | e2e 已走到最后一步：确认页断言、点确认入库、回到拍照页全过；失败在 Activity 销毁时，Navigation 2.7.7 抛 IllegalStateException——confirm 路由的 NavBackStackEntry 在 INITIALIZED 状态就被销毁；代理第二次真实调用 OK（1806+419 tokens，¥0.0061）；落库核对尚未跑到 | 测试在回到拍照页后先 waitForIdle 再睡 1 秒、让导航落定才关 Activity；若仍崩，按应用侧导航问题定位 |
 | CI 任务启动即失败（run 46150447574/46150452222/46152608056，9638f00） | 三个 run＋rerun＋新触发，全部任务启动约 2 秒后失败，steps 为空、无日志、日志包为空、check-run 无注解；GitHub Status 显示全部正常；9638f00 只改测试与报告、未动 workflow，26 分钟前同一 workflow 是绿的 | 已核实：Billing 截图显示 11 月 Linux 1,462.67 分钟＋macOS 52 分钟（按 10 倍计 520 分钟），合计约 1,983 分钟，免费额度 2,000 分钟基本用完；加付款方式按量计费或等 12 月 1 日重置，恢复后重新触发，无需改代码 |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
-
+| ConfirmRegressionTest 两项 NOT RUN | 确认入库后关 Activity 崩（run 46148255433）是否复现、是否已修，均无设备证据 | 额度恢复后用 confirm-regression 任务跑两项，附具名 XML + 设备关闭前 logcat；若复现，按应用侧导航问题定位修 |
 ## 9. 结论（供小g裁决）
 
 TBD（CI 结果填入后：退回修复 / 待补证据 / 可做最后一次家庭验收 三档之一，并写明依据）。
+
+预审稿说明（2026-11-28）：本版只为让小g先审已有证据，ConfirmRegressionTest 两项尚未运行，不作三档结论；不承诺可升级。

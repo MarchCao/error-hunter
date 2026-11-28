@@ -7,6 +7,10 @@ name: Android CI
 # 端到端（Q02，E2EProxyTest）只在 workflow_dispatch 手动触发时由 e2e 任务跑：
 # 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），模拟器经
 # 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env 与仪器参数。
+# 确认页回归（ConfirmRegressionTest）只在 workflow_dispatch 手动触发时由
+# confirm-regression 任务跑，与 e2e 分开：不起代理、不调千问、不用 Secret
+# （小g 预审 9506d8f：两组 API 24 矩阵用类名白名单，都没有
+# ConfirmRegressionTest；e2e 只跑 E2EProxyTest）。
 
 on:
   push:
@@ -281,4 +285,67 @@ jobs:
           path: |
             proxy-e2e.log
             proxy/usage-e2e.db
+          if-no-files-found: warn
+
+  confirm-regression:
+    # 确认页回归（ConfirmRegressionTest，run 46148255433 崩溃复现）：
+    # 只在 workflow_dispatch 手动触发时跑，与真实千问的 e2e 任务分开——
+    # 不起代理、不调千问、不用 DASHSCOPE Secret、不联网。
+    # 小g 预审 9506d8f 指出：两组 API 24 矩阵用类名白名单，都没有
+    # ConfirmRegressionTest；e2e 任务只跑 E2EProxyTest。额度重置后原样
+    # 跑矩阵即使绿也不会验证这个崩溃，故单独立口。
+    # needs: build——先编译（compileDebugAndroidTestKotlin 在 build 里），
+    # 测试代码坏了直接拦住；一台 API 24 模拟器跑两项；安装抖动沿用
+    # 矩阵同款重试一次（尝试 1 XML 另存）。验收附两条具名测试的 XML
+    # 与设备关闭前的 logcat。
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANDROID_I_WANT_MY_TCG: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+      - name: Run confirm regression on API 24
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 24
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 1200
+          emulator-options: -no-snapshot-save -no-window -no-audio
+          # 注意 runner 按行拆 script，整段必须是一行。
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; if [ $TEST_EXIT -ne 0 ]; then echo "attempt 1 failed (exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; fi; exit $TEST_EXIT
+      - name: Dump logcat (crash diagnosis)
+        if: always()
+        run: timeout 60 adb logcat -d > logcat-confirm-regression.txt || true
+      - name: Upload logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat-confirm-regression
+          path: logcat-confirm-regression.txt
+          if-no-files-found: warn
+      - name: Upload first-attempt test reports (retry transparency)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports-attempt1-confirm-regression
+          path: attempt1/
+          if-no-files-found: ignore
+      - name: Upload instrumented test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports-confirm-regression
+          path: app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
