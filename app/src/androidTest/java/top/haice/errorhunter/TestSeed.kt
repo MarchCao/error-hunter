@@ -134,6 +134,15 @@ fun pressSystemBack() {
     ).pressBack()
 }
 
+/** 是否在模拟器上（Build 指纹/型号含 generic/sdk）。 */
+fun isEmulator(): Boolean {
+    val fp = android.os.Build.FINGERPRINT ?: ""
+    val model = android.os.Build.MODEL ?: ""
+    return fp.contains("generic", ignoreCase = true) ||
+        model.contains("sdk", ignoreCase = true) ||
+        model.contains("Emulator", ignoreCase = true)
+}
+
 /** 等前台切出本应用（系统相机真正打开）再按返回键。
  *
  * run 46139523086 定案：等“已取消拍照。”15 秒超时，语义树快照报
