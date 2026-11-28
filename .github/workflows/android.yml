@@ -127,6 +127,19 @@ jobs:
           emulator-boot-timeout: ${{ matrix.boot-timeout }}
           emulator-options: -no-snapshot-save -no-window -no-audio
           script: ./gradlew connectedDebugAndroidTest --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
+      # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
+      # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
+      # 每次都导出 logcat，崩溃时才有证据。
+      - name: Dump logcat (crash diagnosis)
+        if: always()
+        run: adb logcat -d > logcat.txt || true
+      - name: Upload logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat-api${{ matrix.api }}
+          path: logcat.txt
+          if-no-files-found: warn
       - name: Upload instrumented test reports
         if: always()
         uses: actions/upload-artifact@v4
