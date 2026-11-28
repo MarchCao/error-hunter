@@ -93,20 +93,18 @@ jobs:
     #   退出码取的是 tee（恒为 0），且 requirements.txt 本就没有 pytest，
     #   导致 run 46019892446 的 build 全绿、代理测试实际一次没跑。修复：步骤内
     #   `set -o pipefail`，并显式安装 pytest（见 Run proxy contract tests）。
-    # - run 46112918364（2026-11-28，诊断 3 轮）：根因终于拿到！job 日志
-    #   4974 行可读，gradlew 在 20 秒内就 BUILD FAILED：`Problem
-    #   configuring task :app:connectedDebugAndroidTest from command
-    #   line. > Unknown command-line option '--tests'.`——**--tests 只
-    #   能过滤 JVM 单测任务，connectedDebugAndroidTest 根本不认它**。
-    #   所以 46097094796（拆分两半）、46102489030（单类诊断）、
-    #   46107721182/46107695380（单方法诊断）四轮“挂满 60 分钟”全是
-    #   假象：gradlew 20 秒就失败了，之后是 `adb logcat -d` 在 adb 无
-    #   响应时一直等、把任务拖到 60 分钟取消、0 证据。之前“某测试挂
-    #   死 / 过滤未生效”的猜测全部作废——过滤是**语法错误**，测试一
-    #   个都没跑。修复：改用 AGP 的 `-Pandroid.testInstrumentation
-    #   RunnerArguments.class=<类>[,<类>...]`（逗号分隔，支持 #方法），
-    #   并恢复拆分矩阵（拆分本身从未被真正验证过）。timeout 1500 与
-    #   logcat timeout 60 保留——它们正是这次拿到日志的功臣。
+    # - run 46117068099（2026-11-28，A01 修复轮）：两半安装都失败
+    #   （Failed to install split APK(s) + ShellCommandUnresponsive-
+    #   Exception，BUILD FAILED 6m51s / 8m15s），0 测试，A01 修复根本
+    #   没跑到。安装失败统计（API 24 TCG）：46019892446 失败、
+    #   46089141772 成功、46114832076 一半成功一半失败、46117068099
+    #   两半失败——约一半概率，基础设施抖动，非代码问题。logcat 证据：
+    #   google_apis 镜像在后台跑 GMS/YouTube 的 dex2oat 编译，与本就
+    #   极慢的 TCG 抢 CPU。修复两点：① target 改 default（AOSP、无
+    #   GMS；应用只用 Room/Compose/本地能力，不需要 Play 服务），
+    #   镜像更轻、安装更快；② connected 任务失败时重试一次（尝试 1
+    #   的 XML 先拷到 attempt1/ 另存产物，免得重试掩盖第一次的真实
+    #   失败）。timeout 1500 与 logcat/adb pull 的 timeout 60 保留。
     if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
@@ -144,16 +142,16 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: default
           arch: ${{ matrix.arch }}
           disable-animations: true
           emulator-boot-timeout: ${{ matrix.boot-timeout }}
           emulator-options: -no-snapshot-save -no-window -no-audio
-          # timeout 1500（25 分钟）是关键：gradlew 挂死时步骤失败而非任务
-          # 被取消，if: always() 的 logcat/XML 上传步骤才能跑到、留下部
-          # 分证据；否则每次 60 分钟取消都是 0 证据（run 46091164210 /
-          # 46097094796 / 46102489030 三轮皆如此）。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
+          # 尝试 1 失败时重试一次：安装抖动约一半概率（run 46117068099
+          # 两半都装不上）。尝试 1 的 XML 先拷到 attempt1/ 另存产物，
+          # 免得重试掩盖第一次的真实失败；尝试 1 的 exit 只在重试后才
+          # 被覆盖。注意 runner 按行拆 script，整段必须是一行。
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; if [ $TEST_EXIT -ne 0 ]; then echo "attempt 1 failed (exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; fi; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
       # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
       # 每次都导出 logcat，崩溃时才有证据。
@@ -170,6 +168,13 @@ jobs:
           name: logcat-api${{ matrix.api }}-${{ matrix.group }}
           path: logcat.txt
           if-no-files-found: warn
+      - name: Upload first-attempt test reports (retry transparency)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports-attempt1-api${{ matrix.api }}-${{ matrix.group }}
+          path: attempt1/
+          if-no-files-found: ignore
       - name: Upload instrumented test reports
         if: always()
         uses: actions/upload-artifact@v4

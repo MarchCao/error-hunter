@@ -22,6 +22,7 @@
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46107721182（commit `5e6ce44`；build 绿，单方法诊断：第 5 步先失败（timeout 设计起作用），但第 6 步 logcat 导出挂住、任务仍跑满 60 分钟被取消，0 产物，见 §6） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46112918364（commit `6ba1c42`；build 绿，emulator 任务 failure（非取消），job 日志可读——**根因：`--tests` 不被 connectedDebugAndroidTest 接受**，见 §6/§7） |
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46114832076（commit `d63dbeb`；build 绿（JVM 44/44、代理 20 passed），**过滤修好、测试终于真正跑起来**：A01 4 跑 2 过 2 失败、随后进程崩溃；A02 0 跑；a03-a04-t01 0 跑（安装失败），见 §6） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46117068099（commit `30e7ef8`；build 绿，两半安装都失败、0 测试，A01 修复没跑到，见 §6） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -161,6 +162,7 @@
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46107721182（commit 5e6ce44，诊断 2 轮；重复轮 46107695380 同样取消）
 - CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46112918364（commit 6ba1c42，诊断 3 轮，根因已定）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46114832076（commit d63dbeb，过滤修复轮）
+- CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46117068099（commit 30e7ef8，A01 修复轮）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -196,6 +198,7 @@
 - **run 46107721182 emulator (24) 诊断 2：第 5 步“Run instrumented tests on API 24 (diag-one)”先失败（conclusion: failure）——timeout 1500 设计起作用，步骤失败而非任务取消；但第 6 步“Dump logcat”挂住约 17 分钟（`adb logcat -d` 在 adb 无响应时一直等），上传步骤跑不到，任务最终仍跑满 60 分钟被取消（conclusion: cancelled），0 测试产物、job 日志取不到（API 404）。** build 任务绿。重复轮 46107695380（15aaf87）同样取消。单方法 25 分钟未跑完，挂点不在 A02 四个方法间的相互影响、也不在相机/权限流程；但第 5 步失败到底是超时（exit 124，测试挂死）还是断言本身失败，仍无日志可分——须等下一轮带证据的产物。修复：logcat 导出与 adb pull 各加 timeout 60（commit 8a81f9f，已推），下一轮应能走完上传步骤、留下 logcat 与测试报告。
 - **run 46112918364 emulator (24) 诊断 3：任务 failure（非取消），job 日志终于可读（4974 行），根因已定——gradlew 在 20 秒内 BUILD FAILED：`Problem configuring task :app:connectedDebugAndroidTest from command line. > Unknown command-line option '--tests'.`** `--tests` 只能过滤 JVM 单测任务，`connectedDebugAndroidTest` 根本不认它。**所以 46097094796（拆分两半）、46102489030（单类诊断）、46107721182/46107695380（单方法诊断）四轮“挂满 60 分钟”全是假象：gradlew 20 秒就失败了，之后是 `adb logcat -d` 在 adb 无响应时一直等、把任务拖到 60 分钟取消、0 证据。之前“某测试挂死 / 过滤未生效”的猜测全部作废——过滤是语法错误，测试一个都没跑。** 本轮 A01–A04/T01 仍 NOT RUN（测试未启动）。logcat 产物 136 字节压缩、解开 0 字节（adb 无输出）。修复：改用 `-Pandroid.testInstrumentationRunnerArguments.class=<类>[,<类>...]`（逗号分隔，支持 #方法），恢复拆分矩阵；timeout 1500 与 logcat timeout 60 保留——正是它们让本轮拿到了日志。
 - **run 46114832076 emulator (24) 过滤修复轮：build 绿（JVM 单测 44/44 原始 XML、代理 20 passed、Lint 0 错误）；过滤终于生效，测试真正跑起来（numtests=10）。a01-a02 任务：A01 跑了 4 个——`firstLaunchShowsHomeWithoutCrash` PASS（8.8 秒）、`systemBackFromCaptureReturnsHome` PASS（12.5 秒；0b06fa0 的选择器修复有效，两处旧失败均已过）、`permissionGrantedCameraCancelReturnsWithoutCrash` FAIL（68.3 秒，NoActivityResumedException，Espresso.pressBack() 在系统相机前台、应用 Activity paused 时抛错，A01:94）、`permissionDeniedShowsGuidanceWithoutCrash` FAIL（3.2 秒，空失败）；随后 `INSTRUMENTATION_RESULT: shortMsg=Process crashed.`，余下 6 个测试（A01 另 2 个 + A02 4 个）没跑，A02 本轮 NOT RUN。a03-a04-t01 任务：0 测试——安装失败（`Failed to install split APK(s)` + `ShellCommandUnresponsiveException`，BUILD FAILED in 7m 58s），基础设施问题（与 run 46089141772 的 API 24 安装失败同一现象），非代码失败。** 修复：permissionDenied 在 `pm revoke` 前先 `am force-stop`（revoke 会杀掉运行中的应用进程致 runner 报 Process crashed）；三处系统前台返回键（权限弹窗/系统相机/相册选择器）改 `Espresso.pressBackUnconditionally()`（espresso-core 3.6.1 已提供）。
+- **run 46117068099 emulator (24) A01 修复轮：两半安装都失败（`Failed to install split APK(s)` + `ShellCommandUnresponsiveException`，BUILD FAILED in 6m 51s / 8m 15s），0 测试，A01 修复根本没跑到。** build 任务绿。安装失败统计（API 24 TCG）：46019892446 失败、46089141772 成功、46114832076 一半成功一半失败、46117068099 两半失败——约一半概率，基础设施抖动，非代码问题。logcat 证据：google_apis 镜像在后台跑 GMS/YouTube 的 dex2oat 编译，与本就极慢的 TCG 抢 CPU。修复：① target 改 default（AOSP、无 GMS；应用只用 Room/Compose/本地能力，不需要 Play 服务）；② connected 任务失败时重试一次（尝试 1 的 XML 先拷 attempt1/ 另存产物，免得重试掩盖第一次的真实失败）。
 - run 46085305077 emulator (34) 失败（第三轮，macos-15）：启动 5 秒后即 `HVF error: HV_UNSUPPORTED`，300 秒超时失败。确认 macos-26 与 macos-15 两个镜像的舰队均无 HVF；修复：**从矩阵删除 API 34**，停止白烧 10 倍计费的 macOS 分钟；API 34 覆盖改由 API 24 模拟器 + 真机验收，见 §8。
 - run 46085305077 build：代理测试首次在 CI 真正跑通（`20 passed, 1 warning in 0.61s`，pytest 9.2.0），pipefail 修复有效；JVM 单测 44/44、Lint 0 错误。
 - run 46087287839 build 与 emulator 双双失败：根因是我方错误——`adbOptions.timeOutInMs` 在 AGP Kotlin DSL 里是 Int 类型，我写成 `15L * 60L * 1000L`（Long）导致脚本编译失败（`Type mismatch: inferred type is Long but Int was expected`，build.gradle.kts:27）。修复：改回 `15 * 60 * 1000`（Int）。本轮 A01–A04/T01 仍 NOT RUN（构建都没过），以新轮为准。
@@ -207,6 +210,7 @@
 - run 46107721182 诊断 2 部分起作用：第 5 步先失败（timeout 设计有效），但第 6 步 logcat 导出本身挂住约 17 分钟（adb 无响应时 `adb logcat -d` 一直等），上传跑不到、任务仍 60 分钟取消、0 产物。修复：logcat 导出加 `timeout 60`，adb pull 也加 `timeout 60`（8a81f9f，已推）；下一轮应能走完上传步骤、留下 logcat 与测试报告，再分超时还是断言失败。
 - run 46112918364 根因已定（我方错误）：`--tests` 不被 `connectedDebugAndroidTest` 接受，gradlew 20 秒 BUILD FAILED；四轮“60 分钟挂死”全是该语法错误 + logcat 挂住的叠加假象，测试一个都没跑。修复：改用 `-Pandroid.testInstrumentationRunnerArguments.class=<类>[,<类>...]`，恢复拆分矩阵（a01-a02 / a03-a04-t01），新轮验证；timeout 1500 与 logcat timeout 60 保留。
 - run 46114832076 过滤修复轮：测试真正跑起来——A01 4 跑 2 过（firstLaunch、systemBack；选择器修复有效），2 失败（permissionGranted：系统相机前台时 pressBack 抛 NoActivityResumedException；permissionDenied：pm revoke 杀进程致 Process crashed、A02 没跑起来），a03-a04-t01 安装失败 0 测试。修复：revoke 前先 force-stop；系统前台返回键改 pressBackUnconditionally（见上条）。
+- run 46117068099 A01 修复轮：两半安装都失败、0 测试，A01 修复没跑到（安装抖动约一半概率）。修复：target 改 default（AOSP、无 GMS）+ connected 任务失败重试一次（尝试 1 的 XML 另存 attempt1/ 产物）。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -228,6 +232,7 @@
 | API 24 诊断 2：测试步骤先失败但 logcat 导出挂住 | run 46107721182：单方法 25 分钟未跑完，第 5 步先失败（timeout 设计有效），但第 6 步 logcat 导出挂住约 17 分钟、上传跑不到，任务仍 60 分钟取消、0 产物；第 5 步是超时还是断言失败仍无日志可分 | logcat/adb pull 各加 timeout 60（8a81f9f，已推），新轮应能留下 logcat 与测试报告，再定性 |
 | API 24 四轮“60 分钟挂死”是 `--tests` 语法错误（我方错误） | run 46112918364 job 日志：gradlew 20 秒 BUILD FAILED（`Unknown command-line option '--tests'`）；46097094796/46102489030/46107721182/46107695380 四轮测试一个都没跑，之后 logcat 挂住拖到 60 分钟取消 | 改用 `-Pandroid.testInstrumentationRunnerArguments.class`（逗号分隔），恢复拆分矩阵，新轮验证 |
 | A01 权限流程 2 失败 + 进程崩溃（run 46114832076） | permissionGranted：系统相机前台时 Espresso.pressBack() 抛 NoActivityResumedException（68.3 秒）；permissionDenied：pm revoke 杀掉运行中应用进程，runner 报 Process crashed，A02 的 4 个测试没跑起来（两轮连续复现）；a03-a04-t01 安装失败 0 测试（ShellCommandUnresponsiveException，基础设施问题） | revoke 前先 am force-stop；系统前台返回键改 pressBackUnconditionally；安装失败下轮重试，新轮验证 |
+| API 24 安装失败约一半概率（run 46117068099） | 两半安装都失败（Failed to install split APK(s) + ShellCommandUnresponsiveException），0 测试，A01 修复没跑到；统计：46019892446 失败、46089141772 成功、46114832076 一半成功、46117068099 两半失败；google_apis 镜像后台 GMS dex2oat 与 TCG 抢 CPU | target 改 default（AOSP、无 GMS）+ connected 任务失败重试一次（尝试 1 XML 另存），新轮验证 |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）
