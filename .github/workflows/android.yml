@@ -145,13 +145,16 @@ jobs:
           # 被取消，if: always() 的 logcat/XML 上传步骤才能跑到、留下部
           # 分证据；否则每次 60 分钟取消都是 0 证据（run 46091164210 /
           # 46097094796 / 46102489030 三轮皆如此）。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
       # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
       # 每次都导出 logcat，崩溃时才有证据。
+      # run 46107721182：logcat 导出步骤本身挂住 10 分钟以上（adb 无响应
+      # 时 `adb logcat -d` 会一直等），任务又回到 60 分钟取消、0 证据。
+      # 给它加 timeout 60，超时也继续走上传步骤。
       - name: Dump logcat (crash diagnosis)
         if: always()
-        run: adb logcat -d > logcat.txt || true
+        run: timeout 60 adb logcat -d > logcat.txt || true
       - name: Upload logcat
         if: always()
         uses: actions/upload-artifact@v4
