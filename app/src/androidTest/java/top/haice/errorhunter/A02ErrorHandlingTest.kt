@@ -4,8 +4,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
@@ -43,14 +45,37 @@ class A02ErrorHandlingTest {
     fun unconfiguredShowsManualEntryAndDisablesAi() {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("拍照录题").performClick()
-            composeRule.waitForIdle()
+            // “拍照录题”也在可滚内容里，先滚到可见再点（家长首页内容
+            // 超出小屏高度时它可能在折叠线以下，直接点会原地不动）。
+            composeRule.onNodeWithText("拍照录题").performScrollTo().performClick()
+            // 等分析按钮出现：若 10 秒还找不到，把当前语义树打进失败
+            // 信息——run 46132967375 里按钮直接不在树里，不知道是没
+            // 进拍照页、还是 AI 已配置导致文案变了。
+            waitForAnalyzeButton()
             // 未配置 AI：分析按钮置灰并标明未配置，手动录入可用。
-            // CaptureScreen 内容超出小屏高度时按钮在折叠线以下，
-            // 先滚到可见再断言（run 46130708257：直接断言报未显示）。
             composeRule.onNodeWithText("发送给千问分析（未配置 AI）").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
             composeRule.onNodeWithText("手动录入（不联网）").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("未配置 AI 服务", substring = true).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    /** 等分析按钮出现（两种文案都算：未配置时带“（未配置 AI）”后缀，
+     * 已配置时不带）。超时则把当前语义树打进失败信息。 */
+    private fun waitForAnalyzeButton() {
+        try {
+            composeRule.waitUntil(10_000) {
+                try {
+                    composeRule.onNodeWithText("发送给千问分析", substring = true).assertExists()
+                    true
+                } catch (e: AssertionError) {
+                    false
+                }
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val tree = runCatching {
+                composeRule.onRoot().printToString()
+            }.getOrElse { "<语义树读取失败：${it.message}>" }
+            throw AssertionError("等“发送给千问分析”按钮 10 秒超时，当前界面语义树：\n$tree", e)
         }
     }
 

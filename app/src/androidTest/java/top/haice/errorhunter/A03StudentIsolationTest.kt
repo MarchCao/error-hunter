@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 // 注意：assertExists 是 SemanticsNodeInteraction 的成员函数（与
 // assertDoesNotExist 同理），import 本身非法；直接调用即可，勿 import。
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
@@ -187,7 +188,9 @@ class A03StudentIsolationTest {
             composeRule.onNodeWithText("家长 PIN").performTextInput("1234")
             composeRule.onNodeWithText("确认").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("首页").assertIsDisplayed()
+            // “首页”出现两次：首页标题 + 底部导航页签（与 A01 firstLaunch
+            // 同一歧义），[0] 即标题。
+            composeRule.onAllNodesWithText("首页")[0].assertIsDisplayed()
         }
     }
 }
