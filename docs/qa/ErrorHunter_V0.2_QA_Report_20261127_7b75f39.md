@@ -14,6 +14,7 @@
 | CI Run（PR） | https://github.com/MarchCao/error-hunter/actions/runs/46008290865 |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46019892446（commit `0f76ad7`；主代码与 7b75f39 相同，仅修仪器测试 2 处 import，见 §7） |
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46085305077（commit `ef05847`；主代码与 7b75f39 相同，仅工作流修复，见 §7） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46087287839（commit `7c75cbb`；build 失败，见 §7——我方类型错误） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -170,6 +171,7 @@
 - run 46085305077 emulator (24) 失败（同一点第二轮）：安装任务从 00:04:28 挂到 00:11:08（约 6.5 分钟）后同样 `ShellCommandUnresponsiveException`，0 测试。AGP 默认 adb 超时为 5 分钟，与挂死时长吻合；修复：`app/build.gradle.kts` 加 `adbOptions.timeOutInMs = 15L * 60L * 1000L`，新轮验证安装能否在放宽的超时内完成。
 - run 46085305077 emulator (34) 失败（第三轮，macos-15）：启动 5 秒后即 `HVF error: HV_UNSUPPORTED`，300 秒超时失败。确认 macos-26 与 macos-15 两个镜像的舰队均无 HVF；修复：**从矩阵删除 API 34**，停止白烧 10 倍计费的 macOS 分钟；API 34 覆盖改由 API 24 模拟器 + 真机验收，见 §8。
 - run 46085305077 build：代理测试首次在 CI 真正跑通（`20 passed, 1 warning in 0.61s`，pytest 9.2.0），pipefail 修复有效；JVM 单测 44/44、Lint 0 错误。
+- run 46087287839 build 与 emulator 双双失败：根因是我方错误——`adbOptions.timeOutInMs` 在 AGP Kotlin DSL 里是 Int 类型，我写成 `15L * 60L * 1000L`（Long）导致脚本编译失败（`Type mismatch: inferred type is Long but Int was expected`，build.gradle.kts:27）。修复：改回 `15 * 60 * 1000`（Int）。本轮 A01–A04/T01 仍 NOT RUN（构建都没过），以新轮为准。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 

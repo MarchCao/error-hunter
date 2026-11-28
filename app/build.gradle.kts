@@ -24,7 +24,7 @@ android {
     // 约 6.5 分钟后失败，0 测试）。放宽到 15 分钟，让慢安装有机会完成；
     // 真机安装不受此影响（本来就快）。
     adbOptions {
-        timeOutInMs = 15L * 60L * 1000L
+        timeOutInMs = 15 * 60 * 1000
     }
 
     buildTypes {
