@@ -28,6 +28,7 @@
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46123341647（commit `a141ffb`；**build 任务失败**：A03 引了不存在的 assertExists——但新加的 compileDebugAndroidTestKotlin 步骤 8 秒就拦住了它，机制已证实有效，见 §6） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46125330942（commit `d703202`；build 绿；两半都跑起来：共 16 测试执行、10 过 6 失败；A04 截图已过，A01/A03 仍失败，T01 崩溃在新模拟器上复现，见 §6） |
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46127590811（commit `b5e536f`；**build 任务失败**：A03 的 waitForNode 改动漏了 import（ComposeTimeoutException 与 onRoot）——编辑脚本的 import 替换因文件中夹了注释行而静默未命中；新加的编译检查 7 秒拦住，见 §6） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46129621714（commit `3bfc4c9`；**build 任务失败**：A03 的 printToString 同样要 import（它是 androidx.compose.ui.test 的顶层扩展，不是成员函数）——ComposeTimeoutException 与 onRoot 的 import 已对；编译检查 9 秒拦住，见 §6） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -173,6 +174,7 @@
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46123341647（commit a141ffb，assertExists 修复轮）
 - CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46125330942（commit d703202，UiDevice 前夜轮）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46127590811（commit b5e536f，UiDevice 修复轮）
+- CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46129621714（commit 3bfc4c9，printToString 轮）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -226,6 +228,7 @@
 - **run 46123341647 assertExists 修复轮：build 任务失败——A03StudentIsolationTest.kt:5 `Unresolved reference: assertExists`（我方错误：assertExists 与 assertDoesNotExist 同理，是 SemanticsNodeInteraction 的成员函数，import 本身非法；assertIsDisplayed 才是 Assertions.kt 顶层扩展）。但新加的 compileDebugAndroidTestKotlin 步骤在 build 任务里 8 秒就拦住了它（上一轮要等模拟器任务烧 2.5 分钟才暴露），机制已证实有效。** 修复：删 assertExists 的 import，直接调用成员函数。
 - **run 46125330942 d703202 轮：build 绿（编译检查通过）；两半都跑起来，共 16 测试执行、10 过 6 失败。进展：A04 截图已过（UiAutomation.takeScreenshot 回退有效）、PIN 回退已过（pinEnabledExit 不再抛 NoSuchAlgorithmException）。仍失败 6 个：A01 permissionGranted——sendKeyDownUpSync 抛 SecurityException（INJECT_EVENTS 权限测试进程没有）；A01 permissionDenied——仍空失败 + Process crashed（logcat：force-stop 落地时 UiAutomationConnection.shutdown 抛“Calling from not trusted UID”，即杀进程本身就会让 runner 报崩溃，与 revoke 前是否 force-stop 无关）；A03 三处 waitForNode 10 秒超时（节点始终不出现——异步加载假说不成立，队列数据本身经 todayQueue 直调是通的，问题在界面侧，原因待查）；T01 importNormal——同一 libpdfium SIGSEGV 在新模拟器上复现（tombstone 相同 PC），不是单次抖动。** 修复：① pressSystemBack 改 UiDevice.pressBack()（加 uiautomator 2.3.0 依赖）；② permissionDenied 删 revoke/force-stop、A01 加 @FixMethodOrder 固定顺序（permissionDenied 跑在 permissionGranted 之前，靠新装默认未授予状态走弹窗；pm grant 不杀进程可保留）；③ waitForNode 超时时把当前语义树打进失败信息，下轮可看清停在哪个界面；④ T01 合一用例拆成 importNormalPdfDedup 与 deleteThenReimportSamePdf 两个（定位崩溃在首次导入还是删除后重导入）。
 - **run 46127590811 b5e536f 轮：build 任务失败——A03StudentIsolationTest.kt:143 `Unresolved reference: ComposeTimeoutException`、:148 `onRoot`（我方错误：waitForNode 改动只改了函数体，import 替换因文件中夹了 assertExists 的注释行而静默未命中，脚本的断言又只查了函数体里的符号，没查 import 是否落地）。但新加的 compileDebugAndroidTestKotlin 步骤 7 秒就拦住了它，0 测试、没烧模拟器分钟。** 修复：补上两行 import（ComposeTimeoutException、onRoot）。
+- **run 46129621714 3bfc4c9 轮：build 任务失败——A03StudentIsolationTest.kt:150 `Unresolved reference: printToString`（我方错误：printToString 是 androidx.compose.ui.test 的顶层扩展函数，不是 SemanticsNodeInteraction 的成员，须 import——与 assertExists 正好相反）。ComposeTimeoutException 与 onRoot 的 import 已对，编译检查 9 秒拦住，0 测试。** 修复：补 `import androidx.compose.ui.test.printToString`。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -260,6 +263,7 @@
 | A03 waitForNode 10 秒超时（run 46125330942） | 三处进入学生模式后等节点都超时（题干卡片与退出按钮始终不出现）；异步加载假说不成立——todayQueue 经仓库直调是通的（geometry 测试为证），问题在界面侧（没导航/队列为空/加载中三者待分） | waitForNode 超时时把当前语义树打进失败信息，下轮定位 |
 | T01 libpdfium SIGSEGV 在新模拟器复现（run 46125330942） | importNormal：同一 tombstone（CPDF_Document 构造、相同 PC）在新模拟器上复现，非单次抖动；同一轮其他 T01 测试均过 | 拆成 importNormalPdfDedup 与 deleteThenReimportSamePdf 两个用例，下轮定位首次导入还是重导入触发 |
 | A03 改动漏 import（run 46127590811） | waitForNode 加语义树诊断时，编辑脚本的 import 替换因文件里夹了注释行而静默未命中，断言只查了函数体符号；build 任务的编译检查 7 秒拦住 | 补上 ComposeTimeoutException 与 onRoot 两行 import；教训：编辑脚本对 import 替换须断言 import 行本身已落地 |
+| printToString 同样要 import（run 46129621714） | printToString 是顶层扩展（非成员），须 import；与 assertExists（成员、禁 import）正好相反 | 补 import androidx.compose.ui.test.printToString，新轮验证 |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）
