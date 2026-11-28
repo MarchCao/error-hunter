@@ -69,6 +69,13 @@ fun jpegBytes(text: String = "3.6 ÷ 0.4 = ?"): ByteArray {
     }
 }
 
+/** 经 FileStore.processBytes() 把合成图存进私有目录（与相册导入走同一条
+ * 处理链：解码 → 去 EXIF → 重编码），返回相对路径，供测试写进
+ * container.testCaptureSeedPath，让 CaptureScreen 直接加载预览。 */
+fun seedCaptureImage(text: String = "3.6 ÷ 0.4 = ?"): String = runBlocking {
+    container().fileStore.processBytes(jpegBytes(text), "orig-test-${UUID.randomUUID()}.jpg").relativePath
+}
+
 /** 建草稿并确认，返回 questionId。默认用固定小数除法分析。 */
 fun seedConfirmedQuestion(
     childId: String,

@@ -43,14 +43,18 @@ class A02ErrorHandlingTest {
 
     @Test
     fun unconfiguredShowsManualEntryAndDisablesAi() {
+        // 先把合成图经 FileStore 存好、写进测试种子：拍照页的分析按钮
+        // 只在有图之后才渲染（run 46135188265 语义树定案：无图时树里
+        // 只有“拍照/从相册选择”，没有分析按钮与手动录入按钮），而
+        // 模拟器上的系统相机/相册都不可靠，种子走同一条 processBytes
+        // 处理链、只绕过选择器 UI。AI 仍是未配置状态。
+        container().testCaptureSeedPath = seedCaptureImage()
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             // “拍照录题”也在可滚内容里，先滚到可见再点（家长首页内容
             // 超出小屏高度时它可能在折叠线以下，直接点会原地不动）。
             composeRule.onNodeWithText("拍照录题").performScrollTo().performClick()
-            // 等分析按钮出现：若 10 秒还找不到，把当前语义树打进失败
-            // 信息——run 46132967375 里按钮直接不在树里，不知道是没
-            // 进拍照页、还是 AI 已配置导致文案变了。
+            // 等分析按钮出现（种子图加载需要时间）。
             waitForAnalyzeButton()
             // 未配置 AI：分析按钮置灰并标明未配置，手动录入可用。
             composeRule.onNodeWithText("发送给千问分析（未配置 AI）").performScrollTo().assertIsDisplayed().assertIsNotEnabled()

@@ -40,6 +40,17 @@ class AppContainer(context: Context) {
     val mockTocRecognizer: TocRecognizer = MockTocRecognizer()
     val aiConnectionChecker: AiConnectionChecker = AiConnectionChecker()
 
+    /**
+     * 仅仪器测试用：CaptureScreen 首次进入时要加载的已处理图片相对路径。
+     * 真机/正式版永远为 null。测试先经 fileStore.processBytes() 把合成图
+     * 存进私有目录（与相册导入走同一条处理链），再把相对路径写进这里；
+     * CaptureScreen 消费一次后清掉，不留跨用例状态。
+     * 背景：拍照页的分析/手动录入按钮只在 processed != null 时渲染，
+     * 而模拟器上系统相机与相册选择器都不可靠（A01 的相机返回仍在攻坚），
+     * 用这条缝让 A02 能测到真实的按钮状态，而不是改按钮的渲染条件。
+     */
+    var testCaptureSeedPath: String? = null
+
     /** 当前 AI 选择：REAL / MOCK / NONE（纯函数 selectAnalyzer 的结果）。 */
     fun analyzerChoice(): AnalyzerChoice =
         selectAnalyzer(aiSettings.isAiConfigured(), aiSettings.isMockEnabled())

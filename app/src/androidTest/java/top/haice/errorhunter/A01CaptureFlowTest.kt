@@ -56,14 +56,18 @@ class A01CaptureFlowTest {
 
     // “拍照”按钮与底部导航“拍照”页签同名（run 46089141772：onNodeWithText
     // 命中 2 个节点直接失败）。用兄弟节点“从相册选择”精确定位拍照页内的按钮。
-    /** 等目标文本节点出现（最多 10 秒）：系统弹窗/相机收起后应用恢复
-     * 需要时间，waitForIdle 等不到前台窗口切换。 */
-    private fun waitForText(text: String) {
-        composeRule.waitUntil(10_000) {
+    /** 等目标文本节点出现：系统弹窗/相机收起后应用恢复需要时间，
+     * waitForIdle 等不到前台窗口切换。注意要 catch Exception 而不
+     * 是只 catch AssertionError：应用 Activity 还在 paused 时
+     * assertExists 抛 IllegalStateException（No compose hierarchies），
+     * 不接住的话 waitUntil 第一轮就直接 abort、不会重试
+     *（run 46135188265：permissionGranted 恰好死在这里）。 */
+    private fun waitForText(text: String, timeoutMs: Long = 10_000) {
+        composeRule.waitUntil(timeoutMs) {
             try {
                 composeRule.onNodeWithText(text, substring = true).assertExists()
                 true
-            } catch (e: AssertionError) {
+            } catch (e: Exception) {
                 false
             }
         }
@@ -120,7 +124,9 @@ class A01CaptureFlowTest {
             // 改用 UiDevice 返回键（经 UiAutomation 注入）。
             Thread.sleep(8000)
             pressSystemBack()
-            waitForText("已取消拍照。")
+            // TCG 下相机收起很慢，等 15 秒让应用恢复（waitForText 现
+            // 在会重试“无语义树”的中间态，不再第一轮就 abort）。
+            waitForText("已取消拍照。", 15_000)
             composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
         }
     }

@@ -123,6 +123,18 @@ fun CaptureScreen(navController: NavController) {
         masks = emptyList()
     }
 
+    // 仅仪器测试：container.testCaptureSeedPath 指向已处理图片时直接加载
+    // 预览（与相册导入走同一条 loadPreview），消费一次后清掉。
+    LaunchedEffect(Unit) {
+        val seed = container.testCaptureSeedPath ?: return@LaunchedEffect
+        container.testCaptureSeedPath = null
+        runCatching {
+            val file = container.fileStore.resolve(seed)
+            val sha = top.haice.errorhunter.domain.Hashing.sha256Hex(file.readBytes())
+            loadPreview(FileStore.ProcessedImage(seed, sha, 0, 0))
+        }.onFailure { status = "测试图片加载失败：${it.message}" }
+    }
+
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (ok) {
             val path = cameraPath
