@@ -4,11 +4,13 @@ name: Android CI
 # 代理单测，保存原始测试报告和失败日志；关键步骤不允许 continue-on-error。
 # A01–A04 / T01 由 emulator 任务在 API 24 与 API 34 模拟器上跑仪器测试。
 # 真实千问（Q01）与真实教材（T02）不在普通 CI 内，见 QA 报告 BLOCKED 项。
-# 端到端（Q02，E2EProxyTest）只在 workflow_dispatch 手动触发时由 e2e 任务跑：
+# 端到端（Q02，E2EProxyTest）只在 workflow_dispatch 手动触发且
+# qa_mode == 'real-e2e' 时由 e2e 任务跑：
 # 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），模拟器经
 # 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env 与仪器参数。
-# 确认页回归（ConfirmRegressionTest）只在 workflow_dispatch 手动触发时由
-# confirm-regression 任务跑，与 e2e 分开：不起代理、不调千问、不用 Secret
+# 确认页回归（ConfirmRegressionTest）只在 workflow_dispatch 手动触发且
+# qa_mode == 'confirm-regression'（默认）时由 confirm-regression 任务跑，
+# 与 e2e 分开：不起代理、不调千问、不用 Secret
 # （小g 预审 9506d8f：两组 API 24 矩阵用类名白名单，都没有
 # ConfirmRegressionTest；e2e 只跑 E2EProxyTest）。
 
@@ -18,6 +20,20 @@ on:
   pull_request:
     branches: [ main, v0.2 ]
   workflow_dispatch:
+    # 小g 预审 0c39f99（2026-11-29 00:53 JST）：confirm-regression 与 e2e
+    # 之前都只判断 workflow_dispatch，点一次 Run workflow 会同时开两台
+    # 模拟器、还启动真实千问代理。加必填 choice qa_mode 互斥：默认
+    # confirm-regression（离线回归，不调千问、不读 Secret）；明确选
+    # real-e2e 才跑真实端到端。默认路径不读 DASHSCOPE Secret。
+    inputs:
+      qa_mode:
+        description: '只跑哪条手动 QA 入口（默认离线确认回归，不调千问、不读 Secret）'
+        required: true
+        default: confirm-regression
+        type: choice
+        options:
+          - confirm-regression
+          - real-e2e
 
 jobs:
   build:
@@ -160,26 +176,25 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: ${{ matrix.boot-timeout }}
           emulator-options: -no-snapshot-save -no-window -no-audio
-          # 尝试 1 失败时重试一次：安装抖动约一半概率（run 46117068099
-          # 两半都装不上）。尝试 1 的 XML 先拷到 attempt1/ 另存产物，
-          # 免得重试掩盖第一次的真实失败；尝试 1 的 exit 只在重试后才
-          # 被覆盖。注意 runner 按行拆 script，整段必须是一行。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; if [ $TEST_EXIT -ne 0 ]; then echo "attempt 1 failed (exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; fi; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
-      # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
-      # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
-      # 每次都导出 logcat，崩溃时才有证据。
-      # run 46107721182：logcat 导出步骤本身挂住 10 分钟以上（adb 无响应
-      # 时 `adb logcat -d` 会一直等），任务又回到 60 分钟取消、0 证据。
-      # 给它加 timeout 60，超时也继续走上传步骤。
-      - name: Dump logcat (crash diagnosis)
-        if: always()
-        run: timeout 60 adb logcat -d > logcat.txt || true
+          # 小g 预审 0c39f99（2026-11-29 00:53 JST）：logcat 必须在模拟器退出前采——
+          # 旧 Dump logcat 步骤在 emulator action 之后，模拟器已关、adb 取不到，
+          # 且 `> logcat.txt` 还会把脚本内采好的日志截成空文件，故删除该步骤，
+          # 改在 script 内、模拟器还活着时采（timeout 60，尝试 1 与重试各留一份）。
+          # 重试条件也收紧：只在尝试 1 没产出任何测试 XML 时重试（安装/设备连接
+          # 失败，测试根本没跑）；有 XML 说明测试跑了、是业务断言失败，不重跑，
+          # 免得重试掩盖真实失败。原退出码保留。注意 runner 按行拆 script，整段必须是一行。
+          # （历史：run 46089141772 测试进程崩溃后无 logcat、原因无从查起；
+          # run 46107721182 logcat 导出本身挂住 10 分钟以上，故 timeout 60。）
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; timeout 60 adb logcat -d > logcat-attempt1.txt || true; if [ $TEST_EXIT -ne 0 ] && [ -z "$(ls app/build/outputs/androidTest-results/connected/debug/TEST-*.xml 2>/dev/null)" ]; then echo "attempt 1 failed with no test XML (install/device failure, exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p attempt2; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt2/ 2>/dev/null || true; timeout 60 adb logcat -d > logcat-attempt2.txt || true; cp logcat-attempt2.txt logcat.txt; else cp logcat-attempt1.txt logcat.txt; fi; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       - name: Upload logcat
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: logcat-api${{ matrix.api }}-${{ matrix.group }}
-          path: logcat.txt
+          path: |
+            logcat.txt
+            logcat-attempt1.txt
+            logcat-attempt2.txt
           if-no-files-found: warn
       - name: Upload first-attempt test reports (retry transparency)
         if: always()
@@ -187,6 +202,13 @@ jobs:
         with:
           name: instrumented-test-reports-attempt1-api${{ matrix.api }}-${{ matrix.group }}
           path: attempt1/
+          if-no-files-found: ignore
+      - name: Upload second-attempt test reports (retry transparency)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports-attempt2-api${{ matrix.api }}-${{ matrix.group }}
+          path: attempt2/
           if-no-files-found: ignore
       - name: Upload instrumented test reports
         if: always()
@@ -204,12 +226,14 @@ jobs:
           if-no-files-found: warn
 
   e2e:
-    # 真实端到端（Q02）：只在 workflow_dispatch 手动触发时跑。
+    # 真实端到端（Q02）：只在 workflow_dispatch 手动触发且
+    # qa_mode == 'real-e2e' 时跑（默认 confirm-regression 不进此任务，
+    # 不读 DASHSCOPE Secret、不启动真实千问代理）。
     # 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），
     # 模拟器经 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env
     # 与仪器参数。needs: build——测试代码编译失败时直接拦住，不烧
     # 模拟器分钟。跑完上传测试报告 + 代理 usage.db（仅元数据，无图无答案）。
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.qa_mode == 'real-e2e'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -259,10 +283,9 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -no-audio
           # 注意 runner 按行拆 script，整段必须是一行；$E2E_PROXY_TOKEN
           # 来自 GITHUB_ENV（hex，无 shell 特殊字符）。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.E2EProxyTest -Pandroid.testInstrumentationRunnerArguments.proxyUrl=http://10.0.2.2:8000 -Pandroid.testInstrumentationRunnerArguments.proxyToken=$E2E_PROXY_TOKEN --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
-      - name: Dump logcat (crash diagnosis)
-        if: always()
-        run: timeout 60 adb logcat -d > logcat-e2e.txt || true
+          # 小g 预审 0c39f99：logcat 在模拟器退出前采（script 内、timeout 60），
+          # 旧的 action 之后 Dump 步骤已删（模拟器已关，取不到且会截空文件）。
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.E2EProxyTest -Pandroid.testInstrumentationRunnerArguments.proxyUrl=http://10.0.2.2:8000 -Pandroid.testInstrumentationRunnerArguments.proxyToken=$E2E_PROXY_TOKEN --stacktrace; TEST_EXIT=$?; timeout 60 adb logcat -d > logcat-e2e.txt || true; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       - name: Upload logcat
         if: always()
         uses: actions/upload-artifact@v4
@@ -289,16 +312,17 @@ jobs:
 
   confirm-regression:
     # 确认页回归（ConfirmRegressionTest，run 46148255433 崩溃复现）：
-    # 只在 workflow_dispatch 手动触发时跑，与真实千问的 e2e 任务分开——
+    # 只在 workflow_dispatch 手动触发且 qa_mode == 'confirm-regression'
+    # （默认）时跑，与真实千问的 e2e 任务互斥——
     # 不起代理、不调千问、不用 DASHSCOPE Secret、不联网。
     # 小g 预审 9506d8f 指出：两组 API 24 矩阵用类名白名单，都没有
     # ConfirmRegressionTest；e2e 任务只跑 E2EProxyTest。额度重置后原样
     # 跑矩阵即使绿也不会验证这个崩溃，故单独立口。
     # needs: build——先编译（compileDebugAndroidTestKotlin 在 build 里），
-    # 测试代码坏了直接拦住；一台 API 24 模拟器跑两项；安装抖动沿用
-    # 矩阵同款重试一次（尝试 1 XML 另存）。验收附两条具名测试的 XML
+    # 测试代码坏了直接拦住；一台 API 24 模拟器跑两项；安装/设备连接失败时
+    # 重试一次（无测试 XML 才重跑，尝试 1 XML/logcat 另存）。验收附两条具名测试的 XML
     # 与设备关闭前的 logcat。
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.qa_mode == 'confirm-regression'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -324,16 +348,19 @@ jobs:
           emulator-boot-timeout: 1200
           emulator-options: -no-snapshot-save -no-window -no-audio
           # 注意 runner 按行拆 script，整段必须是一行。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; if [ $TEST_EXIT -ne 0 ]; then echo "attempt 1 failed (exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; fi; exit $TEST_EXIT
-      - name: Dump logcat (crash diagnosis)
-        if: always()
-        run: timeout 60 adb logcat -d > logcat-confirm-regression.txt || true
+          # 小g 预审 0c39f99：logcat 在模拟器退出前采（script 内、timeout 60，
+          # 尝试 1 与重试各留一份）；重试只在尝试 1 没产出任何测试 XML 时
+          # （安装/设备连接失败），业务断言失败不重跑掩盖；原退出码保留。
+          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; timeout 60 adb logcat -d > logcat-attempt1.txt || true; if [ $TEST_EXIT -ne 0 ] && [ -z "$(ls app/build/outputs/androidTest-results/connected/debug/TEST-*.xml 2>/dev/null)" ]; then echo "attempt 1 failed with no test XML (install/device failure, exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; mkdir -p attempt2; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt2/ 2>/dev/null || true; timeout 60 adb logcat -d > logcat-attempt2.txt || true; cp logcat-attempt2.txt logcat-confirm-regression.txt; else cp logcat-attempt1.txt logcat-confirm-regression.txt; fi; exit $TEST_EXIT
       - name: Upload logcat
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: logcat-confirm-regression
-          path: logcat-confirm-regression.txt
+          path: |
+            logcat-confirm-regression.txt
+            logcat-attempt1.txt
+            logcat-attempt2.txt
           if-no-files-found: warn
       - name: Upload first-attempt test reports (retry transparency)
         if: always()
@@ -341,6 +368,13 @@ jobs:
         with:
           name: instrumented-test-reports-attempt1-confirm-regression
           path: attempt1/
+          if-no-files-found: ignore
+      - name: Upload second-attempt test reports (retry transparency)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-test-reports-attempt2-confirm-regression
+          path: attempt2/
           if-no-files-found: ignore
       - name: Upload instrumented test reports
         if: always()

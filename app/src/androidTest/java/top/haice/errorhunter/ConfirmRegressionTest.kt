@@ -75,8 +75,10 @@ class ConfirmRegressionTest {
             composeRule.onNodeWithText("错题本").performClick()
             waitForText(STEM)
             composeRule.onNodeWithText(STEM).performScrollTo().performClick()
-            composeRule.onNodeWithText("正确答案：9").assertIsDisplayed()
-            composeRule.onNodeWithText(STEM).assertIsDisplayed()
+            // 小g 2026-11-29 决定：先滚动并断言题干，再单独滚动并断言答案，
+            // 避免小屏上答案在折叠线以下被误报为缺失。
+            composeRule.onNodeWithText(STEM).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("正确答案：9").performScrollTo().assertIsDisplayed()
             assertConfirmedInDb(id)
             composeRule.waitForIdle()
         }
