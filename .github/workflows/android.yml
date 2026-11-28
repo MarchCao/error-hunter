@@ -93,19 +93,20 @@ jobs:
     #   退出码取的是 tee（恒为 0），且 requirements.txt 本就没有 pytest，
     #   导致 run 46019892446 的 build 全绿、代理测试实际一次没跑。修复：步骤内
     #   `set -o pipefail`，并显式安装 pytest（见 Run proxy contract tests）。
-    # - run 46102489030（2026-11-28，诊断轮）：diag-a01（A01 6 个）与
-    #   diag-a02（A02 4 个）两个单类任务也双双跑满 60 分钟被取消，0 产
-    #   物、日志 404。A02 无相机/权限/系统 UI 流程，4 个测试也挂满一小
-    #   时，挂点不在任何具体测试类——在公共环节（启动/安装/测试 APK/
-    #   共用 setUp）或环境本身。注意：上轮 46089141772（6dd9ab9）4 个测
-    #   试约 6 分钟跑完；回归窗口 6dd9ab9→0b06fa0 只有 A01 测试选择器改
-    #   动 + logcat 导出步骤，两者都不可能让 A02 单跑挂死，故更可能
-    #   是环境侧变化（TCG/模拟器镜像/emulator-runner）而非代码。
-    #   诊断 2：只跑 A02 的一个方法，并给 gradlew 加 timeout 1500 秒
-    #   （25 分钟）——超时则步骤失败而非任务取消，if: always() 的
-    #   logcat/XML 上传步骤才能跑到、留下部分证据；否则每次取消都
-    #   是 0 证据。单个方法也挂死，则挂点在启动/安装/setUp，不在测
-    #   试体；单个方法通过，则挂点在 A02 其余方法或类间状态。
+    # - run 46112918364（2026-11-28，诊断 3 轮）：根因终于拿到！job 日志
+    #   4974 行可读，gradlew 在 20 秒内就 BUILD FAILED：`Problem
+    #   configuring task :app:connectedDebugAndroidTest from command
+    #   line. > Unknown command-line option '--tests'.`——**--tests 只
+    #   能过滤 JVM 单测任务，connectedDebugAndroidTest 根本不认它**。
+    #   所以 46097094796（拆分两半）、46102489030（单类诊断）、
+    #   46107721182/46107695380（单方法诊断）四轮“挂满 60 分钟”全是
+    #   假象：gradlew 20 秒就失败了，之后是 `adb logcat -d` 在 adb 无
+    #   响应时一直等、把任务拖到 60 分钟取消、0 证据。之前“某测试挂
+    #   死 / 过滤未生效”的猜测全部作废——过滤是**语法错误**，测试一
+    #   个都没跑。修复：改用 AGP 的 `-Pandroid.testInstrumentation
+    #   RunnerArguments.class=<类>[,<类>...]`（逗号分隔，支持 #方法），
+    #   并恢复拆分矩阵（拆分本身从未被真正验证过）。timeout 1500 与
+    #   logcat timeout 60 保留——它们正是这次拿到日志的功臣。
     if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
@@ -116,8 +117,15 @@ jobs:
             arch: x86_64
             tcg: 'yes'
             boot-timeout: 1200
-            group: diag-one
-            tests: --tests "top.haice.errorhunter.A02ErrorHandlingTest#unconfiguredShowsManualEntryAndDisablesAi"
+            group: a01-a02
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.A01CaptureFlowTest,top.haice.errorhunter.A02ErrorHandlingTest
+          - api: 24
+            os: ubuntu-latest
+            arch: x86_64
+            tcg: 'yes'
+            boot-timeout: 1200
+            group: a03-a04-t01
+            tests: -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.A03StudentIsolationTest,top.haice.errorhunter.A04PdfAndScreenshotTest,top.haice.errorhunter.T01TextbookImportTest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
