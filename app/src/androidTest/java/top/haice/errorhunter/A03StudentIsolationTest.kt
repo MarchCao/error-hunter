@@ -1,10 +1,12 @@
 package top.haice.errorhunter
 
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 // 注意：assertExists 是 SemanticsNodeInteraction 的成员函数（与
 // assertDoesNotExist 同理），import 本身非法；直接调用即可，勿 import。
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
