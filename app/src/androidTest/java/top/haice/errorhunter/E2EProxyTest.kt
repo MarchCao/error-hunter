@@ -103,6 +103,13 @@ class E2EProxyTest {
                     false
                 }
             }
+            // 回到拍照页后让导航彻底落定再关 Activity：navigate→pop 的
+            // NavBackStackEntry 若在 INITIALIZED 状态就被销毁，Navigation
+            // 2.7.7 会抛“State must be at least CREATED to move to
+            // DESTROYED”（run 46148255433：确认入库本身已成功，崩在
+            // Activity 销毁时）。等一帧再关。
+            composeRule.waitForIdle()
+            Thread.sleep(1000)
         }
         // 落库核对：最新一题的分析结果按 question_id 持久化。
         runBlocking {
