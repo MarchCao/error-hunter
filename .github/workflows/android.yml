@@ -93,6 +93,14 @@ jobs:
     #   退出码取的是 tee（恒为 0），且 requirements.txt 本就没有 pytest，
     #   导致 run 46019892446 的 build 全绿、代理测试实际一次没跑。修复：步骤内
     #   `set -o pipefail`，并显式安装 pytest（见 Run proxy contract tests）。
+    # - run 46091164210（2026-11-28）：emulator 任务跑满 60 分钟被取消，
+    #   0 个测试产物、job 日志也取不到（log not found）。22 个测试在 TCG
+    #   下全量跑（上轮 4 个测试约 6 分钟，单测约 1.5 分钟/个，22 个约
+    #   33 分钟 + 启动 5.5 + 安装 6 + 构建 5 ≈ 50 分钟）本就逼近 60 分钟
+    #   上限，波动即超时；也可能是某单个测试挂死，但无日志无法定性。
+    #   修复：按测试类拆成两个并行任务（A01+A02 / A03+A04+T01），各跑
+    #   约一半用例，各自 60 分钟上限内应能跑完；若某一半仍超时，即可
+    #   定位到那一半。若两半都超时，再考虑进一步拆分或只认真机验收。
     if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
@@ -103,6 +111,15 @@ jobs:
             arch: x86_64
             tcg: 'yes'
             boot-timeout: 1200
+            group: a01-a02
+            tests: --tests "top.haice.errorhunter.A01CaptureFlowTest" --tests "top.haice.errorhunter.A02ErrorHandlingTest"
+          - api: 24
+            os: ubuntu-latest
+            arch: x86_64
+            tcg: 'yes'
+            boot-timeout: 1200
+            group: a03-a04-t01
+            tests: --tests "top.haice.errorhunter.A03StudentIsolationTest" --tests "top.haice.errorhunter.A04PdfAndScreenshotTest" --tests "top.haice.errorhunter.T01TextbookImportTest"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -117,7 +134,7 @@ jobs:
           cache: gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-      - name: Run instrumented tests on API ${{ matrix.api }}
+      - name: Run instrumented tests on API ${{ matrix.api }} (${{ matrix.group }})
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -126,7 +143,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: ${{ matrix.boot-timeout }}
           emulator-options: -no-snapshot-save -no-window -no-audio
-          script: ./gradlew connectedDebugAndroidTest --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
+          script: ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
       # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
       # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
       # 每次都导出 logcat，崩溃时才有证据。
@@ -137,20 +154,20 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logcat-api${{ matrix.api }}
+          name: logcat-api${{ matrix.api }}-${{ matrix.group }}
           path: logcat.txt
           if-no-files-found: warn
       - name: Upload instrumented test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-test-reports-api${{ matrix.api }}
+          name: instrumented-test-reports-api${{ matrix.api }}-${{ matrix.group }}
           path: app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
       - name: Upload QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-screenshots-api${{ matrix.api }}
+          name: qa-screenshots-api${{ matrix.api }}-${{ matrix.group }}
           path: qa-screenshots/
           if-no-files-found: warn
