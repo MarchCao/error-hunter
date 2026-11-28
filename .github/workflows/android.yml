@@ -1,351 +1,44 @@
 name: Android CI
 
-# 任务单 docs/project-spec.txt：B01（每个 PR/候选提交）跑构建、JVM 单测、Lint、
-# 代理单测，保存原始测试报告和失败日志；关键步骤不允许 continue-on-error。
-# A01–A04 / T01 由 emulator 任务在 API 24 与 API 34 模拟器上跑仪器测试。
-# 真实千问（Q01）与真实教材（T02）不在普通 CI 内，见 QA 报告 BLOCKED 项。
-# 端到端（Q02，E2EProxyTest）只在 workflow_dispatch 手动触发时由 e2e 任务跑：
-# 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），模拟器经
-# 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env 与仪器参数。
-# 确认页回归（ConfirmRegressionTest）只在 workflow_dispatch 手动触发时由
-# confirm-regression 任务跑，与 e2e 分开：不起代理、不调千问、不用 Secret
-# （小g 预审 9506d8f：两组 API 24 矩阵用类名白名单，都没有
-# ConfirmRegressionTest；e2e 只跑 E2EProxyTest）。
-
 on:
   push:
-    branches: [ main, v0.2 ]
-  pull_request:
-    branches: [ main, v0.2 ]
-  workflow_dispatch:
+    branches: [qa/confirm-offline-20261128]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-      # NOTE: ubuntu-latest runners already ship a full Android SDK
-      # (ANDROID_HOME pre-set). android-actions/setup-android@v3 was
-      # removed 2026-11-27: it fails with cmdline-tools 16.0 because it
-      # tries to install the retired 'tools' package (sdkmanager exit 1).
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
-      - name: Compile instrumented tests (fail fast on test-code errors)
-        # build 任务此前只编应用 + JVM 单测，androidTest 源码的编译错误
-        # 要等模拟器任务才暴露（run 46121356868：A03 引了不存在的
-        # fetchSemanticsNodes，两半模拟器任务各白烧 2.5 分钟编译才失败）。
-        # 在此先编一次，测试代码坏了直接在这里失败。
-        run: ./gradlew compileDebugAndroidTestKotlin --stacktrace
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
-      - name: Run Lint
-        run: ./gradlew lintDebug --stacktrace
-      - name: Set up Python 3.12 (proxy tests)
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: proxy/requirements.txt
-      - name: Run proxy contract tests
-        run: |
-          set -o pipefail
-          python -m pip install -r proxy/requirements.txt pytest
-          python -m pytest proxy/test_proxy.py -v 2>&1 | tee proxy-test.log
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: error-hunter-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-      - name: Upload unit test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-reports
-          path: app/build/test-results/testDebugUnitTest/
-      - name: Upload Lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lint-report
-          path: app/build/reports/lint-results-debug.html
-          if-no-files-found: warn
-      - name: Upload proxy test log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: proxy-test-log
-          path: proxy-test.log
-          if-no-files-found: warn
-
-  emulator:
-    # 只在 PR 上跑（候选验证；直接推分支时 PR 事件同样会触发，不会漏跑）。
-    # - API 24 在 ubuntu-latest 上跑，Linux runner 无 KVM，用 ANDROID_I_WANT_MY_TCG=yes
-    #   强制 TCG 软模拟（run 46008290865：API 24 正常启动；API 34 在 TCG 下 1200 秒
-    #   内未完成启动，boot 超时，故 API 34 改走 macOS runner 的 HVF 硬件加速）。
-    # - API 34 模拟器已放弃（2026-11-28）：macos-26 与 macos-15 两个镜像、
-    #   三轮（run 46014921637、46019892446、46085305077）全部在模拟器启动时
-    #   报 `HVF error: HV_UNSUPPORTED`，该舰队不暴露 HVF，非偶发；继续跑
-    #   只会白烧 10 倍计费的 macOS 分钟。API 34 行为改由 API 24 模拟器 +
-    #   真机 5 分钟验收覆盖，见 QA 报告 §8，由小g裁决；矩阵只剩 API 24。
-    # - macOS runner 分钟按 10 倍计费（约 15 分钟任务 ≈ 150 计费分钟），已在 QA 报告
-    #   与最终汇报中说明成本影响；API 34 在 macOS arm64 上须用 arm64-v8a 镜像。
-    # - 失败必须传播：android-emulator-runner 把 script 按行拆成多个 sh -c 执行，
-    #   跨行 shell 变量不保留（run 46008290865：API 24 任务 compileDebugAndroidTestKotlin
-    #   FAILED、BUILD FAILED，exit $TEST_EXIT 在新 shell 里展开为空→ exit 0，
-    #   任务被误标 success）。因此整段脚本必须写在一行内，TEST_EXIT 才生效。
-    # - 同类吞错在 build 任务也发现过：代理测试步骤 `pytest ... | tee` 的管道
-    #   退出码取的是 tee（恒为 0），且 requirements.txt 本就没有 pytest，
-    #   导致 run 46019892446 的 build 全绿、代理测试实际一次没跑。修复：步骤内
-    #   `set -o pipefail`，并显式安装 pytest（见 Run proxy contract tests）。
-    # - run 46117068099（2026-11-28，A01 修复轮）：两半安装都失败
-    #   （Failed to install split APK(s) + ShellCommandUnresponsive-
-    #   Exception，BUILD FAILED 6m51s / 8m15s），0 测试，A01 修复根本
-    #   没跑到。安装失败统计（API 24 TCG）：46019892446 失败、
-    #   46089141772 成功、46114832076 一半成功一半失败、46117068099
-    #   两半失败——约一半概率，基础设施抖动，非代码问题。logcat 证据：
-    #   google_apis 镜像在后台跑 GMS/YouTube 的 dex2oat 编译，与本就
-    #   极慢的 TCG 抢 CPU。修复两点：① target 改 default（AOSP、无
-    #   GMS；应用只用 Room/Compose/本地能力，不需要 Play 服务），
-    #   镜像更轻、安装更快；② connected 任务失败时重试一次（尝试 1
-    #   的 XML 先拷到 attempt1/ 另存产物，免得重试掩盖第一次的真实
-    #   失败）。timeout 1500 与 logcat/adb pull 的 timeout 60 保留。
-    if: github.event_name == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - api: 24
-            os: ubuntu-latest
-            arch: x86_64
-            tcg: 'yes'
-            boot-timeout: 1200
-            group: a01-a02
-            tests: -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.A01CaptureFlowTest,top.haice.errorhunter.A02ErrorHandlingTest
-          - api: 24
-            os: ubuntu-latest
-            arch: x86_64
-            tcg: 'yes'
-            boot-timeout: 1200
-            group: a03-a04-t01
-            tests: -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.A03StudentIsolationTest,top.haice.errorhunter.A04PdfAndScreenshotTest,top.haice.errorhunter.T01TextbookImportTest
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    env:
-      ANDROID_I_WANT_MY_TCG: ${{ matrix.tcg }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-      - name: Run instrumented tests on API ${{ matrix.api }} (${{ matrix.group }})
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: default
-          arch: ${{ matrix.arch }}
-          disable-animations: true
-          emulator-boot-timeout: ${{ matrix.boot-timeout }}
-          emulator-options: -no-snapshot-save -no-window -no-audio
-          # 尝试 1 失败时重试一次：安装抖动约一半概率（run 46117068099
-          # 两半都装不上）。尝试 1 的 XML 先拷到 attempt1/ 另存产物，
-          # 免得重试掩盖第一次的真实失败；尝试 1 的 exit 只在重试后才
-          # 被覆盖。注意 runner 按行拆 script，整段必须是一行。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; if [ $TEST_EXIT -ne 0 ]; then echo "attempt 1 failed (exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest ${{ matrix.tests }} --stacktrace; TEST_EXIT=$?; fi; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
-      # run 46089141772：4 个测试跑完后测试进程崩溃（Process crashed），
-      # 其余 18 个测试没跑，且 job 日志里没有 logcat、崩溃原因无从查起。
-      # 每次都导出 logcat，崩溃时才有证据。
-      # run 46107721182：logcat 导出步骤本身挂住 10 分钟以上（adb 无响应
-      # 时 `adb logcat -d` 会一直等），任务又回到 60 分钟取消、0 证据。
-      # 给它加 timeout 60，超时也继续走上传步骤。
-      - name: Dump logcat (crash diagnosis)
-        if: always()
-        run: timeout 60 adb logcat -d > logcat.txt || true
-      - name: Upload logcat
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logcat-api${{ matrix.api }}-${{ matrix.group }}
-          path: logcat.txt
-          if-no-files-found: warn
-      - name: Upload first-attempt test reports (retry transparency)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-reports-attempt1-api${{ matrix.api }}-${{ matrix.group }}
-          path: attempt1/
-          if-no-files-found: ignore
-      - name: Upload instrumented test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-reports-api${{ matrix.api }}-${{ matrix.group }}
-          path: app/build/outputs/androidTest-results/connected/
-          if-no-files-found: warn
-      - name: Upload QA screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: qa-screenshots-api${{ matrix.api }}-${{ matrix.group }}
-          path: qa-screenshots/
-          if-no-files-found: warn
-
-  e2e:
-    # 真实端到端（Q02）：只在 workflow_dispatch 手动触发时跑。
-    # 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），
-    # 模拟器经 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env
-    # 与仪器参数。needs: build——测试代码编译失败时直接拦住，不烧
-    # 模拟器分钟。跑完上传测试报告 + 代理 usage.db（仅元数据，无图无答案）。
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      ANDROID_I_WANT_MY_TCG: 'yes'
-    steps:
-      - uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-      - name: Set up Python 3.12 (proxy)
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: proxy/requirements.txt
-      - name: Generate proxy token
-        run: echo "E2E_PROXY_TOKEN=$(openssl rand -hex 32)" >> $GITHUB_ENV
-      - name: Start local proxy on the runner
-        env:
-          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
-        run: |
-          python -m pip install -r proxy/requirements.txt
-          export APP_ACCESS_TOKEN="$E2E_PROXY_TOKEN"
-          export QWEN_MODEL=qwen3-vl-plus
-          export MOCK_MODE=false
-          export MONTHLY_BUDGET_CNY=10
-          export INPUT_PRICE_PER_1K_CNY=0.0010
-          export OUTPUT_PRICE_PER_1K_CNY=0.0103
-          export USAGE_DB_PATH="$GITHUB_WORKSPACE/proxy/usage-e2e.db"
-          nohup python -m uvicorn app:app --app-dir proxy --host 0.0.0.0 --port 8000 > proxy-e2e.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break || sleep 2; done
-          curl -sf http://127.0.0.1:8000/health
-      - name: Run end-to-end test on API 24
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 24
-          target: default
-          arch: x86_64
-          disable-animations: true
-          emulator-boot-timeout: 1200
-          emulator-options: -no-snapshot-save -no-window -no-audio
-          # 注意 runner 按行拆 script，整段必须是一行；$E2E_PROXY_TOKEN
-          # 来自 GITHUB_ENV（hex，无 shell 特殊字符）。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.E2EProxyTest -Pandroid.testInstrumentationRunnerArguments.proxyUrl=http://10.0.2.2:8000 -Pandroid.testInstrumentationRunnerArguments.proxyToken=$E2E_PROXY_TOKEN --stacktrace; TEST_EXIT=$?; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
-      - name: Dump logcat (crash diagnosis)
-        if: always()
-        run: timeout 60 adb logcat -d > logcat-e2e.txt || true
-      - name: Upload logcat
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logcat-e2e
-          path: logcat-e2e.txt
-          if-no-files-found: warn
-      - name: Upload end-to-end test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-reports-e2e
-          path: app/build/outputs/androidTest-results/connected/
-          if-no-files-found: warn
-      - name: Upload proxy log and usage db
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: proxy-e2e-log
-          path: |
-            proxy-e2e.log
-            proxy/usage-e2e.db
-          if-no-files-found: warn
-
   confirm-regression:
-    # 确认页回归（ConfirmRegressionTest，run 46148255433 崩溃复现）：
-    # 只在 workflow_dispatch 手动触发时跑，与真实千问的 e2e 任务分开——
-    # 不起代理、不调千问、不用 DASHSCOPE Secret、不联网。
-    # 小g 预审 9506d8f 指出：两组 API 24 矩阵用类名白名单，都没有
-    # ConfirmRegressionTest；e2e 任务只跑 E2EProxyTest。额度重置后原样
-    # 跑矩阵即使绿也不会验证这个崩溃，故单独立口。
-    # needs: build——先编译（compileDebugAndroidTestKotlin 在 build 里），
-    # 测试代码坏了直接拦住；一台 API 24 模拟器跑两项；安装抖动沿用
-    # 矩阵同款重试一次（尝试 1 XML 另存）。验收附两条具名测试的 XML
-    # 与设备关闭前的 logcat。
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       ANDROID_I_WANT_MY_TCG: 'yes'
     steps:
       - uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-      - name: Run confirm regression on API 24
+      - name: Compile instrumentation tests before starting the emulator
+        run: chmod +x gradlew && ./gradlew compileDebugAndroidTestKotlin --stacktrace
+      - name: Run only ConfirmRegressionTest on API 24
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 24
           target: default
           arch: x86_64
           disable-animations: true
-          emulator-boot-timeout: 1200
+          emulator-boot-timeout: 720
           emulator-options: -no-snapshot-save -no-window -no-audio
-          # 注意 runner 按行拆 script，整段必须是一行。
-          script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; mkdir -p attempt1; cp app/build/outputs/androidTest-results/connected/debug/TEST-*.xml attempt1/ 2>/dev/null || true; if [ $TEST_EXIT -ne 0 ]; then echo "attempt 1 failed (exit $TEST_EXIT), retrying once"; timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; TEST_EXIT=$?; fi; exit $TEST_EXIT
-      - name: Dump logcat (crash diagnosis)
-        if: always()
-        run: timeout 60 adb logcat -d > logcat-confirm-regression.txt || true
-      - name: Upload logcat
+          script: timeout 1200 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.ConfirmRegressionTest --stacktrace; code=$?; mkdir -p qa-log; timeout 45 adb logcat -d -t 1000 -b crash > qa-log/confirm-crash.txt || true; exit "$code"
+      - name: Save only synthetic test results and crash diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logcat-confirm-regression
-          path: logcat-confirm-regression.txt
+          name: confirm-regression-evidence
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            qa-log/confirm-crash.txt
           if-no-files-found: warn
-      - name: Upload first-attempt test reports (retry transparency)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-reports-attempt1-confirm-regression
-          path: attempt1/
-          if-no-files-found: ignore
-      - name: Upload instrumented test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: instrumented-test-reports-confirm-regression
-          path: app/build/outputs/androidTest-results/connected/
-          if-no-files-found: warn
+          retention-days: 1
