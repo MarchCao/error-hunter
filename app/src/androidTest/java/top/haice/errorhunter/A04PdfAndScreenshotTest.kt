@@ -108,7 +108,17 @@ class A04PdfAndScreenshotTest {
     }
 
     private fun saveShot(dir: File, name: String) {
-        val bmp: Bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        // API 24：Compose captureToImage 依赖的 PixelCopy.request 重载
+        // 不存在（run 46119061844：NoSuchMethodError），改用
+        // UiAutomation 全屏截图（API 18+ 可用）。API 26+ 仍用
+        // captureToImage（只截应用窗口）。
+        val bmp: Bitmap = if (android.os.Build.VERSION.SDK_INT >= 26) {
+            composeRule.onRoot().captureToImage().asAndroidBitmap()
+        } else {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .uiAutomation.takeScreenshot()
+                ?: error("takeScreenshot returned null")
+        }
         FileOutputStream(File(dir, name)).use { out ->
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }

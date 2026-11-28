@@ -2,6 +2,8 @@ package top.haice.errorhunter
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.fetchSemanticsNodes
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -48,6 +50,9 @@ class A03StudentIsolationTest {
         launchHome().use {
             composeRule.onNodeWithText("进入学生模式").performClick()
             composeRule.waitForIdle()
+            // 学生首页今日队列是 LaunchedEffect 异步加载（加载完成前队列卡片
+            // 与退出按钮都不存在），须等节点出现再断言，不能只靠 waitForIdle。
+            waitForNode("计算：3.6 ÷ 0.4")
             // 学生首页今日队列中有这道题。
             composeRule.onNodeWithText("计算：3.6 ÷ 0.4", substring = true).assertIsDisplayed().performClick()
             composeRule.waitForIdle()
@@ -114,11 +119,21 @@ class A03StudentIsolationTest {
         launchHome().use {
             composeRule.onNodeWithText("进入学生模式").performClick()
             composeRule.waitForIdle()
+            waitForNode("退出学生模式")
             composeRule.onNodeWithText("退出学生模式", substring = true).performClick()
             composeRule.waitForIdle()
             // 未开启 PIN：直接回到家长首页，不弹验证框。
             composeRule.onNodeWithText("家长验证").assertDoesNotExist()
             composeRule.onNodeWithText("首页").assertIsDisplayed()
+        }
+    }
+
+    /** 等目标文本节点出现（最多 10 秒）：学生首页队列是 LaunchedEffect
+     * 异步加载，waitForIdle 等不到 Room 查询完成。 */
+    private fun waitForNode(text: String) {
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText(text, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -131,6 +146,7 @@ class A03StudentIsolationTest {
         launchHome().use {
             composeRule.onNodeWithText("进入学生模式").performClick()
             composeRule.waitForIdle()
+            waitForNode("退出学生模式")
             composeRule.onNodeWithText("退出学生模式", substring = true).performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("家长验证").assertIsDisplayed()

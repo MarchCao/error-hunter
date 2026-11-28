@@ -23,6 +23,7 @@
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46112918364（commit `6ba1c42`；build 绿，emulator 任务 failure（非取消），job 日志可读——**根因：`--tests` 不被 connectedDebugAndroidTest 接受**，见 §6/§7） |
 | CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46114832076（commit `d63dbeb`；build 绿（JVM 44/44、代理 20 passed），**过滤修好、测试终于真正跑起来**：A01 4 跑 2 过 2 失败、随后进程崩溃；A02 0 跑；a03-a04-t01 0 跑（安装失败），见 §6） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46117068099（commit `30e7ef8`；build 绿，两半安装都失败、0 测试，A01 修复没跑到，见 §6） |
+| CI Run（PR，再新） | https://github.com/MarchCao/error-hunter/actions/runs/46119061844（commit `f8dec16`；build 绿；**AOSP 镜像 + 重试生效，两半都真正跑起来**：共 16 个测试执行、9 过 7 失败；A02 仍 0 跑（A01 崩溃截断），见 §6） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
 | 运行时间 | 2026-11-27（UTC+8，下同） |
@@ -163,6 +164,7 @@
 - CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46112918364（commit 6ba1c42，诊断 3 轮，根因已定）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46114832076（commit d63dbeb，过滤修复轮）
 - CI run（PR，再新）：https://github.com/MarchCao/error-hunter/actions/runs/46117068099（commit 30e7ef8，A01 修复轮）
+- CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46119061844（commit f8dec16，AOSP + 重试轮）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -211,6 +213,7 @@
 - run 46112918364 根因已定（我方错误）：`--tests` 不被 `connectedDebugAndroidTest` 接受，gradlew 20 秒 BUILD FAILED；四轮“60 分钟挂死”全是该语法错误 + logcat 挂住的叠加假象，测试一个都没跑。修复：改用 `-Pandroid.testInstrumentationRunnerArguments.class=<类>[,<类>...]`，恢复拆分矩阵（a01-a02 / a03-a04-t01），新轮验证；timeout 1500 与 logcat timeout 60 保留。
 - run 46114832076 过滤修复轮：测试真正跑起来——A01 4 跑 2 过（firstLaunch、systemBack；选择器修复有效），2 失败（permissionGranted：系统相机前台时 pressBack 抛 NoActivityResumedException；permissionDenied：pm revoke 杀进程致 Process crashed、A02 没跑起来），a03-a04-t01 安装失败 0 测试。修复：revoke 前先 force-stop；系统前台返回键改 pressBackUnconditionally（见上条）。
 - run 46117068099 A01 修复轮：两半安装都失败、0 测试，A01 修复没跑到（安装抖动约一半概率）。修复：target 改 default（AOSP、无 GMS）+ connected 任务失败重试一次（尝试 1 的 XML 另存 attempt1/ 产物）。
+- **run 46119061844 AOSP + 重试轮：AOSP 镜像 + 重试生效，两半都真正跑起来（尝试 1 即装上并跑完、尝试 2 逐项复现同一结果，失败是确定性的、不是抖动）。共 16 个测试执行、9 过 7 失败：A01 4 跑 2 过（firstLaunch、systemBack 仍 PASS）2 失败（permissionGranted：pressBackUnconditionally 在 A01:103 仍抛 NoActivityResumedException——该方法内部仍走 ViewInteraction、同样要求 RESUMED Activity；permissionDenied：空失败，随后 Process crashed，A01 另 2 个 + A02 4 个没跑）；a03-a04-t01 12 跑 7 过 5 失败（pinDisabledExit、studentCannotSeeAnswer、pinEnabledExit、screenshotsSaved、importNormalPdf）。** 修复：① TestSeed.shell() 阻塞读完命令输出（根因：executeShellCommand 是异步的，旧版 close() 不等命令完成，launchHome 先启动、force-stop/revoke 随后落地杀掉活进程——logcat 时间线为证）；② 三处系统前台返回键改注入式 sendKeyDownUpSync(KEYCODE_BACK)；③ PinStore 在 API 24/25 用 Mac 手算 PBKDF2-HmacSHA256 回退（与平台输出逐字节一致，PinHashTest JVM 对照）；④ A03 三处进入学生模式后 waitUntil 等节点出现（LaunchedEffect 异步加载，加载完成前队列卡片与退出按钮不存在）；⑤ A04 在 API 24 改用 UiAutomation.takeScreenshot()（captureToImage 依赖的 PixelCopy.request 重载不存在）；⑥ T01 importNormal 的 libpdfium SIGSEGV 本轮不修（见 §8 未解决项）。
 - run 46014921637 / 46019892446 emulator (34) 连续失败：macos-26-arm64 镜像舰队 `HVF error: HV_UNSUPPORTED`，模拟器进程启动即死，两轮相同。修复：API 34 改 pin macos-15，boot 超时按矩阵拆分（macOS 300 秒、TCG 1200 秒），失败不再白烧 20 分钟；若 macos-15 仍报 HV_UNSUPPORTED，则确认该舰队无 HVF，API 34 改由 API 24 模拟器 + 真机验收覆盖（见 §8）。
 - run 46019892446 build 任务“假绿”第二例：代理测试步骤 `pytest … | tee proxy-test.log` 的管道退出码取 tee（恒 0），且 `proxy/requirements.txt` 没有 pytest，`proxy-test-log` 只有一行 `No module named pytest`，build 仍 success。修复：步骤内加 `set -o pipefail`，并显式 `pip install … pytest`；本报告 B01-代理单测已更正为 NOT RUN（CI），本地 20 passed 不变。
 
@@ -233,6 +236,11 @@
 | API 24 四轮“60 分钟挂死”是 `--tests` 语法错误（我方错误） | run 46112918364 job 日志：gradlew 20 秒 BUILD FAILED（`Unknown command-line option '--tests'`）；46097094796/46102489030/46107721182/46107695380 四轮测试一个都没跑，之后 logcat 挂住拖到 60 分钟取消 | 改用 `-Pandroid.testInstrumentationRunnerArguments.class`（逗号分隔），恢复拆分矩阵，新轮验证 |
 | A01 权限流程 2 失败 + 进程崩溃（run 46114832076） | permissionGranted：系统相机前台时 Espresso.pressBack() 抛 NoActivityResumedException（68.3 秒）；permissionDenied：pm revoke 杀掉运行中应用进程，runner 报 Process crashed，A02 的 4 个测试没跑起来（两轮连续复现）；a03-a04-t01 安装失败 0 测试（ShellCommandUnresponsiveException，基础设施问题） | revoke 前先 am force-stop；系统前台返回键改 pressBackUnconditionally；安装失败下轮重试，新轮验证 |
 | API 24 安装失败约一半概率（run 46117068099） | 两半安装都失败（Failed to install split APK(s) + ShellCommandUnresponsiveException），0 测试，A01 修复没跑到；统计：46019892446 失败、46089141772 成功、46114832076 一半成功、46117068099 两半失败；google_apis 镜像后台 GMS dex2oat 与 TCG 抢 CPU | target 改 default（AOSP、无 GMS）+ connected 任务失败重试一次（尝试 1 XML 另存），新轮验证 |
+| shell() 异步致 permissionDenied 崩溃（run 46119061844） | executeShellCommand 是异步的，旧 shell() 只 close() 不等命令完成：launchHome 先启动应用，随后 force-stop/revoke 落地杀掉活进程，空失败 + Process crashed（logcat 时间线为证；run 46114832076 的 revoke 杀进程是同一机制）；permissionGranted：pressBackUnconditionally 在 A01:103 仍抛 NoActivityResumedException（该方法内部仍走 ViewInteraction） | shell() 阻塞读到 EOF；三处系统前台返回键改 sendKeyDownUpSync(KEYCODE_BACK)，新轮验证 |
+| PIN 在 API 24 上 NoSuchAlgorithmException（run 46119061844） | pinEnabledExit：PinStore.hash 用 PBKDF2WithHmacSHA256 SecretKeyFactory，API 26 才引入，API 24 上 setPin 直接抛错——**应用缺陷**，minSdk 24 设备上 PIN 功能不可用 | 平台 PBKDF2 优先，缺失时用 Mac 手算同一算法回退（输出逐字节一致，已设 PIN 仍可验证），PinHashTest 在 JVM 上对照两者，新轮验证 |
+| A03 学生首页异步加载致 2 失败（run 46119061844） | studentCannotSeeAnswer（A03:52 题干卡片未显示）、pinDisabledExit（“退出学生模式”节点找不到）：学生首页队列是 LaunchedEffect 异步加载，加载完成前队列卡片与退出按钮都不存在，waitForIdle 等不到 Room 查询 | 三处进入学生模式后 waitUntil 等目标节点出现（10 秒），新轮验证 |
+| A04 截图在 API 24 上 NoSuchMethodError（run 46119061844） | screenshotsSaved：Compose captureToImage 依赖的 PixelCopy.request 重载 API 26 才有，API 24 上不存在——测试侧限制，非应用缺陷（应用本身不用 captureToImage） | API 24 改用 UiAutomation.takeScreenshot() 全屏截图，API 26+ 仍用 captureToImage，新轮验证 |
+| T01 importNormal 原生崩溃（run 46119061844） | importNormalPdfDedupDeleteAndReimport：进程在测试中死掉，空失败；tombstone：libpdfium.so CPDF_Document 构造时 SIGSEGV（fault addr 0x10），经 PdfRenderer.nativeCreate，DefaultDispatch 线程；两次尝试（同一模拟器）都复现；同一轮其他 T01 测试（同路径 importPdf）均过 | **未解决**：应用传给 PdfRenderer 的是完整写盘的有效文件（无截断竞态），崩溃点在系统 libpdfium 内部；根因未定（API 24 pdfium 缺陷或 TCG 伪影），下一轮新模拟器是判别器；本轮不修 |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
 
 ## 9. 结论（供小g裁决）

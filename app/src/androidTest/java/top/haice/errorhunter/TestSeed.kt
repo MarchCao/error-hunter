@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import top.haice.errorhunter.ai.Analysis
@@ -90,8 +92,29 @@ fun makeDueToday(questionId: String) = runBlocking {
     )
 }
 
-/** 在模拟器上执行 shell 命令（如 pm grant/revoke）。 */
+/** 在模拟器上执行 shell 命令（如 pm grant/revoke），阻塞到命令执行完。
+ *
+ * 旧版只 close() 了返回的 ParcelFileDescriptor——executeShellCommand
+ * 是异步的，close 不等命令完成。run 46114832076/46119061844 的
+ * permissionDenied 由此崩溃：launchHome 先把应用启动起来，随后
+ * force-stop/revoke 才落地、杀掉刚启动的活进程，runner 报
+ * Process crashed（logcat 时间线为证：MainActivity 已 RESUMED，
+ * force-stop 才执行）。读到 EOF 才是真等完。 */
 fun shell(cmd: String) {
     InstrumentationRegistry.getInstrumentation().uiAutomation
-        .executeShellCommand(cmd).close()
+        .executeShellCommand(cmd).use { pfd ->
+            ParcelFileDescriptor.AutoCloseInputStream(pfd).readBytes()
+        }
+}
+
+/** 向当前获得焦点的窗口注入返回键（系统相机/权限弹窗/相册选择器在前台时用）。
+ *
+ * 应用 Activity 处于 paused 时，Espresso.pressBack() 与
+ * pressBackUnconditionally() 都会抛 NoActivityResumedException
+ *（run 46119061844：pressBackUnconditionally 在 A01:103 仍抛此错，
+ * 栈顶 Espresso.java:247）。sendKeyDownUpSync 直接走输入系统，
+ * 不依赖应用内有 RESUMED 的 Activity。 */
+fun pressSystemBack() {
+    InstrumentationRegistry.getInstrumentation()
+        .sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 }

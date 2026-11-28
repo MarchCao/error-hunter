@@ -80,9 +80,9 @@ class A01CaptureFlowTest {
             clickCaptureButton()
             // 系统权限弹窗出现；返回键视为拒绝。弹窗是系统窗口、应用
             // Activity 处于 paused，Espresso.pressBack() 会报
-            // NoActivityResumedException，须用 pressBackUnconditionally。
+            // NoActivityResumedException，pressBackUnconditionally() 同样会抛（run 46119061844，A01:103），改用注入式返回键。
             Thread.sleep(1500)
-            Espresso.pressBackUnconditionally()
+            pressSystemBack()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("没有相机权限", substring = true).assertIsDisplayed()
             composeRule.onNodeWithText("从相册选择").assertIsDisplayed()
@@ -97,10 +97,12 @@ class A01CaptureFlowTest {
             openCapture()
             clickCaptureButton()
             // 系统相机应用打开（虚拟相机）；返回键取消拍照。此时前台是
-            // 系统相机、应用 Activity 已 paused，pressBack() 报
-            // NoActivityResumedException（run 46114832076，68 秒后失败）。
+            // 系统相机应用打开（虚拟相机）；返回键取消拍照。此时前台是
+            // 系统相机、应用 Activity 已 paused，pressBack() 与
+            // pressBackUnconditionally() 都报 NoActivityResumedException，
+            // 改用注入式返回键。
             Thread.sleep(8000)
-            Espresso.pressBackUnconditionally()
+            pressSystemBack()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("已取消拍照。", substring = true).assertIsDisplayed()
             composeRule.onNodeWithText("拍照 / 导入错题").assertIsDisplayed()
@@ -113,10 +115,9 @@ class A01CaptureFlowTest {
             openCapture()
             composeRule.onNodeWithText("从相册选择").assertIsDisplayed().performClick()
             // 系统图片选择器打开；返回键取消选择。同上，前台是系统应用，
-            // 用 pressBackUnconditionally（该用例在 run 46114832076 因
-            // 进程崩溃没跑到，改法与 permissionGranted 同理）。
+            // 改用注入式返回键。
             Thread.sleep(6000)
-            Espresso.pressBackUnconditionally()
+            pressSystemBack()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("已取消选择。", substring = true).assertIsDisplayed()
         }
