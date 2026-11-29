@@ -1,20 +1,23 @@
 # 错题猎人 V0.2 QA 报告
 
-> 报告命名：`ErrorHunter_V0.2_QA_Report_20261127_9506d8f.md`
+> 报告命名：`ErrorHunter_V0.2_QA_Report_20261129_93e779b.md`
 > 任务单：`docs/project-spec.txt`（Google Doc 1sU6k6IenXaYTm14-Yjn37oqpxwZSfRwK）
 > 本报告交小g独立审核，不经家长转述。Mock / 真千问 / 模拟器 / 设备明确分开；
 > 失败或缺证据不得标绿。
 >
-> **本版为预审稿（2026-11-28，commit `9506d8f`）**：ConfirmRegressionTest 两项
-> 尚未运行（见 §4），只交报告、不交包——无与本报告同 SHA 的 APK（CI 额度用完，
-> `9506d8f` 未构建），不覆盖旧包，不承诺可升级。
+> **本版为预审稿（2026-11-29，commit `93e779b`）**：ConfirmRegressionTest 两项
+> 已在离线入口跑过（run 46203883348，见 §4）：1 项 FAIL——确认后关 Activity
+> 的崩溃已复现（与 run 46148255433 同一堆栈），1 项 NOT RUN（进程死后没轮到它）。
+> 有与本报告同 SHA 的 APK（见 §2，版本化另存为预审包，附校验和与签名证据），
+> 不覆盖旧包，**不承诺可升级、不可做家庭验收**：93e779b 与 V0.1 签名不同，
+> 不能覆盖安装 V0.1（见 §2/§8）；应用侧导航崩溃未修。
 
 ## 1. 候选版本
 
 | 项 | 内容 |
 |---|---|
 | 候选 Commit | `7b75f39`（分支 `v0.2`；含核心库脱糖修复，代码与 `2b6bd73` 相比仅增脱糖配置）；最新验证 commit `0b06fa0`（主代码与 7b75f39 相同，仅工作流/测试修复，见 §7；APK 见 §2 新增行） |
-| 候选 Commit（最新，预审稿） | `9506d8f`（ConfirmRegressionTest 回归用例 + 本报告预审稿；主代码与 7b75f39 相同，仅测试/工作流/报告，见 §7；无同 SHA 的 APK，见 §2） |
+| 候选 Commit（最新，预审稿） | `93e779b`（qa_mode 互斥入口 + 重开用例分步断言；主代码与 7b75f39 相同，仅测试/工作流/报告，见 §7；有同 SHA 的 APK，见 §2） |
 | PR | https://github.com/MarchCao/error-hunter/pull/1（draft，禁止直接合 main） |
 | CI Run（PR） | https://github.com/MarchCao/error-hunter/actions/runs/46008290865 |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46019892446（commit `0f76ad7`；主代码与 7b75f39 相同，仅修仪器测试 2 处 import，见 §7） |
@@ -43,9 +46,11 @@
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46143978613（commit `927fc15`；**build 失败**：E2EProxyTest 引了不存在的 assertDoesNotExist import，compileDebugAndroidTestKotlin 5 秒拦住，见 §7） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46146114938（commit `a7c21a0`；**success**：两半都跑起来，共 23 测试执行、22 过 0 失败 1 跳过——A01 permissionGranted 按设计跳过（模拟器相机返回限制），见 §7） |
 | CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46154670486（commit `4b38d61`；三个 job 启动 2 秒失败、steps 为空，注解为 spending limit，见 §7） |
+| CI Run（PR，最新） | https://github.com/MarchCao/error-hunter/actions/runs/46201705482（commit `93e779b`；build success，两组模拟器 success，confirm-regression/e2e skipped——隔离属实，见 §7） |
+| CI Run（dispatch，离线回归） | https://github.com/MarchCao/error-hunter/actions/runs/46203883348（commit `93e779b`，`qa_mode=confirm-regression`；build success，confirm-regression **failure**——崩溃复现，见 §4/§7；e2e skipped） |
 | CI Run（push） | https://github.com/MarchCao/error-hunter/actions/runs/46008280664 |
 | 候选 APK | 见 §2（版本化保存，不覆盖现有 `app-debug.apk`） |
-| 运行时间 | 2026-11-27（UTC+8，下同） |
+| 运行时间 | 2026-11-29（UTC+8，下同；离线回归 run 46203883348 于 2026-11-29 08:55–09:02 JST 执行） |
 | 设备 / 模拟器 | 模拟器 API 24 与 API 34（GitHub Actions，TCG 软模拟，见 §6 说明）；无真机 |
 
 ## 2. 候选包
@@ -65,11 +70,17 @@
 | 大小（6dd9ab9） | 11,488,263 字节 |
 | SHA-256（6dd9ab9） | `730e30eebd91300d77156d6e2bd5ca6a2dd2e1d472d7e2e369d2979b4a0eedaa` |
 | APK 文件（0b06fa0） | `error-hunter-v0.2-0b06fa0.apk`（由 CI run 46091164210 的 `error-hunter-debug-apk` artifact 取回；主代码与 6dd9ab9 相同，仅测试/工作流修复） |
-| APK 文件（9506d8f） | **无**——CI 额度用完，`9506d8f` 未构建、无 artifact；本预审稿只交报告，不交包，不覆盖旧包，不承诺可升级 |
+| APK 文件（93e779b，预审包） | `error-hunter-v0.2-93e779b.apk`（由 dispatch run 46203883348 的 `error-hunter-debug-apk` artifact 取回后改名；不覆盖旧 `app-debug.apk`；主代码与 7b75f39 相同，仅测试/工作流/报告） |
+| 大小（93e779b） | 11,489,607 字节 |
+| SHA-256（93e779b） | `3397e896a4396a0d0dfedc4ee702245f05443eaa3761c56a095a2b5247334847` |
+| versionName / versionCode（93e779b） | 0.2.0 / 2（V0.1 为 0.1.0-m1 / 1，见下） |
+| 签名（93e779b） | v2 签名证书 SHA-256 `AF:20:E7:93:68:09:75:50:DE:DF:61:B1:E7:EA:0E:41:51:2E:6D:A9:9B:69:7C:BA:01:1B:8C:5A:10:FC:E6:30`（SHA-1 `76:AF:83:75:06:33:E3:7D:7A:D9:B4:E2:83:17:4B:1E:59:5C:90:65`）；无 v1 JAR 签名（keytool 报 Not a signed jar file）；仓库无固定 debug keystore，CI 每次生成临时 debug 密钥 |
+| 签名比较（与 V0.1） | **不同**：V0.1 v2 证书 SHA-256 为 `4A:A8:03:F9:A6:CB:59:BE:6F:B4:FF:FC:76:B1:13:C8:BD:B8:76:F7:FB:F3:B3:7B:3A:62:0C:58:1A:73:6A:E8`（本地 V0.1 APK 核对，SHA-256 `dbd9fa3f…` 与记录一致）。**93e779b 包不能覆盖安装 V0.1**（Android 会因签名不同拒绝更新）；覆盖升级须用同一签名重新打包并另行证明，见 §8。**本预审包不标可升级。** |
+| APK 文件（9506d8f） | **无**——CI 额度用完，`9506d8f` 未构建、无 artifact；不覆盖旧包，不承诺可升级 |
 | 大小（0b06fa0） | 11,488,263 字节 |
 | SHA-256（0b06fa0） | `77830af7d58405893dbd80bc60b08cd943b2f35bbbe375c5772936e9722d9c20` |
 | SHA-256（0f76ad7） | `085730247b9f629311ad22f4e5b42d63710a3ffcb15e8839fb4e3bd984ba24d8` |
-| 基线 V0.1（固定） | CI run 45991004826 ✅，单元测试 29/29；APK 11MB，SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63` |
+| 基线 V0.1（固定） | CI run 45991004826 ✅，单元测试 29/29；APK 11MB，SHA-256 `dbd9fa3f8fc82cf8caa392add75fe65234860a5c27b9950f5465f89c4f8a9f63`；versionName 0.1.0-m1 / versionCode 1；v2 签名证书 SHA-256 `4A:A8:03:F9:A6:CB:59:BE:6F:B4:FF:FC:76:B1:13:C8:BD:B8:76:F7:FB:F3:B3:7B:3A:62:0C:58:1A:73:6A:E8`（本地 APK 核对） |
 
 ## 3. 分层结果总览
 
@@ -81,9 +92,9 @@
 | A03 | 模拟器：学生端防泄漏、几何题隔离、PIN 开关 | TBD |
 | A04 | 模拟器：学生版/家长版 PDF、截图可读性 | TBD |
 | Q01 | 代理契约（测试替身）+ 真实千问 | 契约：代理测试 20 passed（本地实测，见 §5）；真实千问 3 题：**PASS**（3/3 判定与节点正确，见 §4；Q1 解释有算术小瑕疵，已如实记录） |
-| ConfirmRegression | 确认页回归（run 46148255433 崩溃复现）：Activity 开着时核对落库 + 确认返回后立刻重建重开 | **NOT RUN**（本地无模拟器，0 项执行；CI 额度用完待跑；独立入口已备，见 §7） |
+| ConfirmRegression | 确认页回归（run 46148255433 崩溃复现）：Activity 开着时核对落库 + 确认返回后立刻重建重开 | **1 跑 / 1 失败 / 1 未跑**（run 46203883348，离线，见 §4）：`confirmSurvivesActivityRecreate` FAIL——进程崩溃，崩溃已复现（与 46148255433 同一堆栈）；`confirmPersistsWhileActivityOpen` NOT RUN（进程死后没轮到它）。**崩溃未修，不是 PASS。** |
 | T01 | 自制 PDF 教材测试 | TBD |
-| T02 | 真实教材 | **BLOCKED**（教材未到位，不拖住无教材核心包） |
+| T02 | 真实教材 | **BLOCKED**（真实教材映射未验证：执行方访问受阻；不拖住无教材核心包） |
 
 ## 4. 逐用例结果
 
@@ -106,7 +117,7 @@
 | A01-相册取消 | 点“从相册选择” → 选择器打开 → 返回键取消 | 显示“已取消选择。” | 未执行（测试进程在前一用例后崩溃，中断） | 同上 | NOT RUN |
 | A01-进程重启 | 错题库有题 → Activity 重建 → 仍可见；落盘重读 | 不丢草稿 | 未执行（测试进程崩溃后中断） | 同上 | NOT RUN |
 | A01-系统返回 | 拍照页按系统返回 | 回首页 | `RootViewWithoutFocusException`：Espresso 等 10 秒窗口未获焦点。TCG 下相机/返回切换极慢是可疑点（本轮单用例 11–25 秒），未定性 | 同上 | FAIL（未定性；新轮复查是否复现） |
-| A01-拍照成功返回真实照片 | 真实相机拍照并返回 | 照片导入成功 | 未在模拟器验证 | — | **NOT RUN**（模拟器为虚拟相机；留给最终真机 5 分钟验收） |
+| A01-拍照成功返回真实照片 | 真实相机拍照并返回 | 照片导入成功 | 未在模拟器验证 | — | **NOT RUN**（模拟器为虚拟相机；设备验证由 Muse 在已授权设备上做，不让家长装包或试机——小g 2026-11-29 决定；做不了标阻塞） |
 | A01-无相机应用 | 启动相机无对应应用 | 给提示，不崩溃 | 代码已加固（try/catch）；模拟器上存在相机应用，未触发该分支 | 代码：`CaptureScreen.launchCamera` | **NOT RUN**（分支未触发；真机无相机时才触发，极少见） |
 
 ### A02（模拟器：AI 异常降级与数据正确性）
@@ -136,8 +147,8 @@
 |---|---|---|---|---|---|
 | A04-学生版/家长版 PDF | 各导出 10 道题 | 文件生成、PdfRenderer 可打开、家长版分页（≥2 页）、学生版页数 ≤ 家长版 | TBD | instrumented 报告 | TBD |
 | A04-截图可读性 | 首页/错题本/详情截图 | 默认配色正文可读 | TBD（截图见 `qa-screenshots-api24/34` artifact；对比度数值：正文/辅助/主色/错误色在白卡与页面背景上均 ≥ 4.5:1，见 JVM ThemeContrastTest） | 截图 artifact + JVM 报告 | TBD |
-| A04-系统打印预览 | 进系统打印预览 | 可打开打印预览 | 未在模拟器验证 | — | **NOT RUN**（需系统打印 UI；留给最终真机验收） |
-| A04-备份恢复/覆盖安装 | 从旧版覆盖安装保留数据 | 错题/映射/复习历史保留 | 迁移逻辑由 MigrationTest（JVM）覆盖；整机覆盖安装未在模拟器验证 | JVM 报告 | **NOT RUN**（整机覆盖安装；真机验收前检查签名兼容与备份，见 §8） |
+| A04-系统打印预览 | 进系统打印预览 | 可打开打印预览 | 未在模拟器验证 | — | **NOT RUN**（需系统打印 UI；设备验证由 Muse 在已授权设备上做，不让家长装包或试机——小g 2026-11-29 决定；做不了标阻塞） |
+| A04-备份恢复/覆盖安装 | 从旧版覆盖安装保留数据 | 错题/映射/复习历史保留 | 迁移逻辑由 MigrationTest（JVM）覆盖；整机覆盖安装未在模拟器验证；签名已核对：93e779b 与 V0.1 签名不同，不能覆盖安装，见 §8 | JVM 报告 + §2 签名比较 | **NOT RUN**（整机覆盖安装；覆盖升级须用同一签名重新打包并另行证明——设备验证由 Muse 做，不让家长装包或试机） |
 
 ### Q01（代理契约 / 真实千问）
 
@@ -150,7 +161,7 @@
 | Q01-契约-Mock 打标 | Mock 模式响应 | model 以 `mock-` 开头，含“模拟”警告；固定小数除法 3.6 ÷ 0.4 = 9、节点 M_DEC_DIV_02 | 本地 pytest 通过 | 同上 | PASS |
 | Q01-契约-无 Key 不回退 | 真实模式无 Key | 503 `server_misconfigured`，无 analysis/chapters | 本地 pytest 通过 | 同上 | PASS |
 | Q01-真实千问-3 题 | 需已授权的测试密钥，3 题（草坪与小路面积题脱敏/等价自制题、小数运算、单位/图形题；至少一题只给最终作答） | 记录期望/实际题干/答案/节点、脱敏 request ID、时间、模型、状态、用量 | 已执行 2026-11-28 00:03–00:06 JST，模型 qwen3-vl-plus（文本直调，经 custom.dashscope2 连接器；qwen-turbo 仍限流 429，见下），每题间隔 65 秒。Q1 草坪面积：学生答 12×8=96，模型判错、正确答案 88 平方米、节点 M_AREA_04，request_id chatcmpl-2bb6e54d，用量 317 tokens。Q2 小数除法（只给最终答案 0.9，无步骤）：模型判错、正确答案 9、节点 M_DEC_DIV_02，未编造步骤，request_id chatcmpl-3998b538，用量 281 tokens。Q3 三角形面积+单位换算：学生答 12 平方分米=1.2 平方米，模型判错（面积对、换算错）、正确答案 12 平方分米=0.12 平方米、节点 M_AREA_02，request_id chatcmpl-752888b1，用量 336 tokens。3 题判定与节点全部正确。**如实记录的瑕疵**：Q1 的解释写“小路面积 12 平方米，96−12=88”，小路实际应为 8×1=8 平方米，且 96−12=84≠88——解释推理有算术口误，但最终答案与判定正确。 | `docs/qa/q01-raw-20261127.jsonl`（原始返回逐行）+ `docs/qa/q01-prompts/`（3 题题干） | **PASS**（3/3；Q1 解释口误已备注，不影响判定） |
-| Q01-真实闭环 | 同一候选 APK 跑通一条真实闭环 | 端到端真实分析 | 未执行 | — | **BLOCKED**：Q01 3 题已通（qwen3-vl-plus），但端到端真实闭环（APK → 代理 → 千问 → 确认入库）尚未跑，需候选包 + 代理部署后执行 |
+| Q01-真实闭环 | 同一候选 APK 跑通一条真实闭环 | 端到端真实分析 | 已执行两次（run 46146111415、46148255433）：确认页断言、点“确认并加入错题库”、回到拍照页全部通过；失败在关 Activity 瞬间导航竞态（见 §7）；落库核对（保存后重开）尚未跑到 | §7 两轮 e2e 记录 | **未通过（执行过，不计通过）**：端到端真实闭环已执行、退出时崩了；保存和重新打开未验证。待 confirm-regression 入口验证导航竞态后重跑 |
 
 ### T01（无教材即可跑：自制 PDF）
 
@@ -169,16 +180,16 @@
 
 | 用例 | 结论 |
 |---|---|
-| 真实教材可读性、页数、渲染、目录/正文偏移、跨章节跳转 | **BLOCKED**（真实教材未到位；不拖住无教材核心包。教材整本不进仓库/CI/千问；到位后本地跑并记录出版社、年级、上下册、版次、来源文件名与 SHA-256） |
+| 真实教材可读性、页数、渲染、目录/正文偏移、跨章节跳转 | **BLOCKED**（真实教材映射未验证：执行方访问受阻，不是“教材未到位”。教材整本不进仓库/CI/千问；可读后本地跑并记录出版社、年级、上下册、版次、来源文件名与 SHA-256） |
 
 ### ConfirmRegression（确认页回归，新增，run 46148255433 崩溃复现）
 
 | 用例 | 执行步骤 / 命令 | 期望 | 实际 | 证据 | 结论 |
 |---|---|---|---|---|---|
-| ConfirmRegression-confirmPersistsWhileActivityOpen | 合成草稿走“手动录入（不联网）”进确认页，填表点确认、回拍照页；Activity 开着时按题 ID 核对状态 CONFIRMED、错点卡内容、复习状态仅一条；关 Activity 不 sleep | 落库正确；关 Activity 不崩 | 未执行：本地无模拟器（无 system-image、无 adb、无 /dev/kvm、可用内存约 382MB），0 项执行；CI 额度用完待跑 | 复现脚本 `app/src/androidTest/java/top/haice/errorhunter/ConfirmRegressionTest.kt`（9506d8f） | **NOT RUN** |
-| ConfirmRegression-confirmSurvivesActivityRecreate | 同上确认后立刻 `recreate()`，从错题本打开同一题 | 无崩溃、内容不丢、“正确答案：9”可见 | 未执行（同上） | 同上 | **NOT RUN** |
+| ConfirmRegression-confirmPersistsWhileActivityOpen | 合成草稿走“手动录入（不联网）”进确认页，填表点确认、回拍照页；Activity 开着时按题 ID 核对状态 CONFIRMED、错点卡内容、复习状态仅一条；关 Activity 不 sleep | 落库正确；关 Activity 不崩 | 未执行：本轮 runner 先跑 `confirmSurvivesActivityRecreate`，进程在该用例中崩溃，instrumentation 中断，本用例没轮到。XML 只含 1 个 testcase | run 46203883348 的 `instrumented-test-reports-confirm-regression`（tests=1） | **NOT RUN** |
+| ConfirmRegression-confirmSurvivesActivityRecreate | 同上确认后立刻 `recreate()`，从错题本打开同一题；重开断言改为先滚动断言题干、再单独滚动断言答案（93e779b，小g 决定） | 无崩溃、内容不丢、“正确答案：9”可见 | **进程崩溃**：`java.lang.IllegalStateException: State must be at least CREATED to move to DESTROYED, but was INITIALIZED`，NavBackStackEntry route=`confirm/{questionId}`，崩在 Activity 销毁时（ReportFragment.onDestroy → NavController.lifecycleObserver），**与 run 46148255433 的 e2e 崩溃同一堆栈、同一路由**。utp 日志：`Process crashed while executing confirmSurvivesActivityRecreate`。崩溃已在离线入口复现（不联网、不调千问、无 sleep）；**这是复现，不是 PASS，应用未修**。重试未重跑：attempt1 的 XML 与最终 XML 内容相同——有 XML 即不重试，机制正确 | run 46203883348 的 `instrumented-test-reports-confirm-regression`（tests=1, failures=1, 20.348s）+ `logcat-confirm-regression`（含崩溃报告） | **FAIL（崩溃复现）** |
 
-独立入口：`confirm-regression` 任务（workflow_dispatch，只筛 `ConfirmRegressionTest`，与 e2e 分开，不起代理、不调千问、不用 Secret；needs: build 先编译；一台 API 24 模拟器跑两项；验收附两条具名测试的 XML 与设备关闭前的 logcat）。小g 预审 9506d8f 指出旧矩阵白名单里没有该类、e2e 只跑 E2EProxyTest，额度重置后原样跑矩阵即使绿也不会验证这个崩溃，故单独立口。
+独立入口：`confirm-regression` 任务（workflow_dispatch + `qa_mode` 必填 choice、默认 `confirm-regression`，与 e2e 互斥，只筛 `ConfirmRegressionTest`，不起代理、不调千问、不用 Secret；needs: build 先编译；一台 API 24 模拟器跑两项；验收附两条具名测试的 XML 与设备关闭前的 logcat）。小g 预审 9506d8f 指出旧矩阵白名单里没有该类、e2e 只跑 E2EProxyTest，额度重置后原样跑矩阵即使绿也不会验证这个崩溃，故单独立口。**本轮已执行一次**：run 46203883348（dispatch，`qa_mode=confirm-regression`，93e779b），build success，confirm-regression 任务 failure，e2e skipped——隔离与互斥在实践中属实。
 
 ## 5. 原始证据链接
 
@@ -211,6 +222,8 @@
 - 端到端 run（workflow_dispatch）：https://github.com/MarchCao/error-hunter/actions/runs/46146111415（commit a7c21a0，第一次 e2e——测试失败，代理侧已跑通一次真实调用，见 §7）
 - 端到端 run（workflow_dispatch）：https://github.com/MarchCao/error-hunter/actions/runs/46148255433（commit fca60fd，第二次 e2e——确认入库已成功，崩在 Activity 销毁时，见 §7）
 - CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46154670486（commit 4b38d61，三个 job 启动 2 秒失败，注解 spending limit，见 §7）
+- CI run（PR，最新）：https://github.com/MarchCao/error-hunter/actions/runs/46201705482（commit 93e779b，build success，两组模拟器 success，confirm-regression/e2e skipped，见 §7）
+- CI run（dispatch，离线回归）：https://github.com/MarchCao/error-hunter/actions/runs/46203883348（commit 93e779b，qa_mode=confirm-regression；build success，confirm-regression failure——崩溃复现，见 §4/§7；e2e skipped）
 - CI run（push）：https://github.com/MarchCao/error-hunter/actions/runs/46008280664
 - Artifacts（同次 CI）：`error-hunter-debug-apk`、`unit-test-reports`、`lint-report`、`proxy-test-log`、`instrumented-test-reports-api24`、`instrumented-test-reports-api34`、`qa-screenshots-api24`、`qa-screenshots-api34`
 - 本地代理测试：`proxy/.venv/bin/python -m pytest test_proxy.py -q` → **20 passed**（2026-11-27）
@@ -221,11 +234,11 @@
 - 构建：Gradle Wrapper + 锁定环境（AGP 8.5.2 / Kotlin 1.9.24 / serialization 1.6.3 / Room 2.6.1 / Compose BOM 2024.06.00，minSdk 24 / targetSdk 34），未为测试升级。
 - 模拟器：GitHub Actions `reactivecircus/android-emulator-runner@v2`，API 24（ubuntu-latest，TCG 软模拟）与 API 34（macOS，arm64-v8a 镜像）。API 24 在 TCG 下可正常启动；API 34 在 TCG 下 1200 秒内未完成启动（run 46008290865 boot 超时），故改走 macOS runner——分钟按 10 倍计费（约 15 分钟任务 ≈ 150 计费分钟），成本影响见 §8。Linux runner 无 KVM（action 报告硬件加速不可用，以 `-accel off` 启动即被模拟器拒绝）。
 - **API 34 在 macOS 上同样无法启动（run 46014921637 与 46019892446 两轮相同报错）**：macos-latest（macos-26-arm64，Hosted Compute Agent）上模拟器启动即报 `HVF error: HV_UNSUPPORTED`、`qemu-system-aarch64-headless: failed to initialize HVF: Invalid argument`，adb 始终找不到设备，空等 1200 秒 boot 超时。该镜像舰队不暴露 HVF，非偶发；2026-11-28 起改 pin macos-15 并把 macOS 的 boot 超时收紧为 300 秒（见 §7）。API 24 本轮编译已通过（2 处 import 修复有效），模拟器已启动，但在安装 APK 时 `ShellCommandUnresponsiveException`（设备无响应），0 个测试执行，属 TCG 基础设施问题（见 §8）。
-- **run 46085305077 更新**：macos-15 第三轮仍报相同的 `HVF error: HV_UNSUPPORTED`（23:59:09 启动即死，300 秒超时后失败，仅烧 5 分钟），确认该舰队两个镜像均无 HVF；**API 34 模拟器已放弃**，矩阵只剩 API 24，API 34 行为改由 API 24 模拟器 + 真机 5 分钟验收覆盖（见 §8）。API 24 第二轮仍在安装阶段失败（`Failed to install split APK(s)` + `ShellCommandUnresponsiveException`，安装任务从 00:04:28 挂到 00:11:08 约 6.5 分钟后失败，0 测试；AGP 默认 adb 超时 5 分钟是可疑点，已在 `app/build.gradle.kts` 加 `adbOptions.timeOutInMs = 15 分钟`，新轮验证）。
+- **run 46085305077 更新**：macos-15 第三轮仍报相同的 `HVF error: HV_UNSUPPORTED`（23:59:09 启动即死，300 秒超时后失败，仅烧 5 分钟），确认该舰队两个镜像均无 HVF；**API 34 模拟器已放弃**，矩阵只剩 API 24，API 34 行为改由 API 24 模拟器 + Muse 的设备验证覆盖（小g 2026-11-29 决定）。API 24 第二轮仍在安装阶段失败（`Failed to install split APK(s)` + `ShellCommandUnresponsiveException`，安装任务从 00:04:28 挂到 00:11:08 约 6.5 分钟后失败，0 测试；AGP 默认 adb 超时 5 分钟是可疑点，已在 `app/build.gradle.kts` 加 `adbOptions.timeOutInMs = 15 分钟`，新轮验证）。
 - **run 46008290865 的 API 24 任务“success”是假绿**：`compileDebugAndroidTestKotlin` FAILED（3 处未解析引用）、`BUILD FAILED`，但任务结论为 success。根因是工作流脚本按行拆成多个 `sh -c` 执行，跨行 shell 变量不保留，`exit $TEST_EXIT` 在新 shell 里展开为空→ exit 0，失败被吞掉。已改为单行脚本，失败正常传播；本报告只认有原始报告/日志佐证的结论，不认该轮的 API 24“success”。
-- 模拟器相机为虚拟相机/系统相机应用，不是真实相机；“拍照成功返回真实照片”与“系统打印预览”留给最终真机验收。
+- 模拟器相机为虚拟相机/系统相机应用，不是真实相机；“拍照成功返回真实照片”与“系统打印预览”由 Muse 在已授权设备上验证，不让家长装包或试机（小g 2026-11-29 决定）；做不了标阻塞，不以编译或模拟器通过冒充真机通过。
 - 固定小数除法结果钉住：3.6 ÷ 0.4 = 9，节点 M_DEC_DIV_02（MockAnalyzerTest、代理测试、Q01 契约测试均断言）。
-- 拍照闪退基线：V0.1 从未在运行时请求 CAMERA 权限（Android 6+ 上无权限调 TakePicture 抛 SecurityException）；模拟器无法复现真实相机，如实记录；权限拒绝路径由 A01 在模拟器上验证；真机复现列入最终 5 分钟验收。
+- 拍照闪退基线：V0.1 从未在运行时请求 CAMERA 权限（Android 6+ 上无权限调 TakePicture 抛 SecurityException）；模拟器无法复现真实相机，如实记录；权限拒绝路径由 A01 在模拟器上验证；真机复现由 Muse 在已授权设备上验证（小g 2026-11-29 决定）。
 
 ## 7. 本轮修复记录（阻塞顺序）
 
@@ -282,18 +295,22 @@
 - **run 46154670486 注解已查（4b38d61）：GitHub 原文 spending limit（“recent account payments have failed or your spending limit needs to be increased”），三个 job 启动 2 秒失败、steps 为空；与 Billing 用量结论一致（11 月约 1,983/2,000 分钟）。** 处置：9506d8f 推送触发的新一轮 PR 同样会因额度启动失败，不是代码问题；额度恢复（加付款方式或 12 月 1 日重置）后重新触发。
 - **确认页回归用例（9506d8f）：按 PR 最新指令（本地回归，不等额度重置）写 ConfirmRegressionTest 两用例：合成草稿、不联网、不调千问；Activity 开着时按题 ID 核对 CONFIRMED/错点卡/复习状态仅一条，关 Activity 不 sleep；确认返回后立刻 recreate 从错题本重开核对。** 本地 0 项执行：无 system-image、无 adb、无 /dev/kvm、可用内存约 382MB；Gradle wrapper 下不到 8.7（Java TCP 被沙箱挡）；本地 .m2 是电视项目版本，缺 error-hunter 依赖；静态核对已做（括号平衡、import 对照 API 清单、DAO/实体字段名、全量标签文本）；结果已回帖 PR #1。
 - **小g 预审 9506d8f：独立回归入口缺失：小g 核对 android.yml：两组 API 24 矩阵用类名白名单，都没有 ConfirmRegressionTest；e2e 任务只跑 E2EProxyTest（会调千问）；额度重置后原样跑矩阵即使绿也不会验证这个崩溃。** 修复：新增 confirm-regression 任务（workflow_dispatch，只筛 ConfirmRegressionTest，与 e2e 分开，不起代理、不调千问、不用 Secret；needs: build 先编译；一台 API 24 模拟器跑两项；安装抖动沿用矩阵同款重试一次；上传具名 XML + logcat）；离线已备，未执行。
+- **小g 预审 0c39f99（2026-11-29 00:53 JST，PR #1）：三点已按此改（本轮静态核对，未 dispatch、未调千问、未动预算）：① workflow_dispatch 加必填 choice `qa_mode`（默认 `confirm-regression`；明确选 `real-e2e` 才跑 e2e 任务、才读 DASHSCOPE Secret；默认路径不读 Secret；两任务互斥，点一次 Run workflow 不会同时开两台模拟器）；② logcat 采集移进 emulator script（模拟器退出前采，timeout 60；尝试 1 与重试分别留 XML/logcat；保留原退出码；只在尝试 1 没产出任何测试 XML 时重试——安装/设备连接失败才重跑，业务断言失败不重跑掩盖）；③ 预审稿两处更正（T02 改“真实教材映射未验证（执行方访问受阻）”；真实图片那轮 E2E 实际执行过、退出时崩了，保存和重新打开未验证，不计通过——见 §4 Q01-真实闭环）。另有一点未改、待用户裁决：小g 要求“所有还需设备验证的项目由我执行，不留家长真机步骤”，与已定的约 5 分钟家长真机验收冲突，本稿仍保留真机验收行，等用户定。**
+- **run 46200778902（4598cf6，onRoot import 修复轮）：build 任务 success——`compileDebugAndroidTestKotlin` 已通过，import 修复有效；两组普通模拟器仍在跑且不含 ConfirmRegressionTest，不能当这两项的结果（小g 08:17 核对）。** 本轮（93e779b）的 PR run 46201705482 同样 build success、两组模拟器 success；confirm-regression/e2e 在推送/PR 事件下均为 skipped——qa_mode 隔离在实践中属实。
+- **小g 决定 2026-11-29 08:17（PR #1 评论 7247336088）：提交离线入口，不手动运行旧配置。** ① 提交 qa_mode 单独一个 commit、回 SHA、不合并；默认 confirm-regression、另设 real-e2e，两任务互斥、离线不读模型 Secret、依赖编译通过，日志模拟器关闭前收集；重开用例改为先滚动断言题干、再单独滚动断言答案；当前入口不要 dispatch；新 SHA 编译和隔离复核后，仅在现有免费额度/已授权环境内安排一次离线回归，不重跑整套、不调千问。② 设备验收不让家长装包或试机，由 Muse 在已授权设备/模拟器留实际证据；`recreate()` 只算 Activity 重建，称重开后仍保留须再做不清数据的关闭后新启动并核对同一题；做不了标阻塞；不以编译或模拟器通过冒充真机通过；旧版覆盖升级须另外证明图片、教材映射、复习历史保留。③ 交付不覆盖旧包；预审稿可另存新版；只有同提交 APK 时才按版本 + 短 SHA 另存预审包并附校验和、签名与证据；无同 SHA 只交报告、不标可升级或已验收；公开 PR 不贴私人 Drive 链接或材料。**执行**：qa_mode + 重开用例改动已单独提交 93e779b（2 文件，71 增 35 删），静态核对全过（YAML 可解析、互斥、离线无 Secret、三脚本 bash -n 全过），已回帖 PR #1（issuecomment-7247447252）；93e779b 的 PR run 编译与隔离已复核（见上条）；按决定 dispatch 一次离线回归（见下条）。用户已授权按小g指示进行、无需逐项确定。
+- **run 46203883348（93e779b，离线回归 dispatch，`qa_mode=confirm-regression`）：build success；confirm-regression 任务 failure；e2e skipped。原始 XML 核对：tests=1, failures=1, errors=0, skipped=0——只跑了 `confirmSurvivesActivityRecreate`（20.348 秒），`confirmPersistsWhileActivityOpen` 未执行。失败即崩溃复现：`IllegalStateException: State must be at least CREATED to move to DESTROYED, but was INITIALIZED`，NavBackStackEntry route=`confirm/{questionId}`，Activity 销毁时（ReportFragment.onDestroy → NavController.lifecycleObserver），与 run 46148255433 的 e2e 崩溃同一堆栈、同一路由；utp 日志 `Process crashed while executing confirmSurvivesActivityRecreate`。离线、不联网、不调千问、无 sleep——回归用例的设计目的已达成：崩溃可确定性复现，应用侧修复现可定位。重试未重跑：attempt1 XML 与最终 XML 内容相同（有 XML 即不重试，机制正确）。** 下一步：定位导航根因并修应用代码，再用同一入口重跑验证。
 
 ## 8. 未解决问题、影响及下一步
 
 | 问题 | 影响 | 下一步 |
 |---|---|---|
 | Q01 真实千问 3 题已 PASS（qwen3-vl-plus），qwen-turbo 仍限流 | qwen-turbo 账号限流持续（2026-11-28 00:0x 仍 429，request_id 6669b78f；另有一次 60 秒 curl 超时属传输问题）；产品模型 qwen3-vl-plus 有余量，3 题已通。Q1 模型解释有算术口误（见 §4），判定本身正确 | 真实闭环（端到端）仍待跑；qwen-turbo 限流如需恢复由用户在百炼控制台确认额度/提额。Key 口径：旧 custom.dashscope 连接存的仍是无效 Key 且页面不让改，已另建 custom.dashscope2 存有效 Key；Key 不落盘、不贴聊天 |
-| T02 真实教材未到位 | 教材真实映射、跨章节跳转未验证；不影响无教材核心包 | 教材到位后本地跑 T02，记录出版社/版次/SHA-256 |
-| A01-拍照成功返回真实照片 NOT RUN（模拟器虚拟相机） | 相机真实返回链路无设备证据 | 最终真机 5 分钟验收：拍一道 → 相机正常返回 → 确认题面 → 孩子遮答案重做 |
-| A04-系统打印预览 NOT RUN | 打印预览链路无设备证据 | 同次真机验收补测（如需打印）；安装前检查签名兼容与可用备份，不得让家长卸载或清数据 |
-| A04-整机覆盖安装 NOT RUN | 从 V0.1 覆盖安装保留数据未在整机验证（迁移逻辑已有 MigrationTest） | 真机验收前检查签名兼容与可用备份；覆盖安装后核对错题/映射/复习历史 |
+| T02 真实教材映射未验证（执行方访问受阻） | 教材真实映射、跨章节跳转未验证；不影响无教材核心包 | 执行方能读到教材后本地跑 T02，记录出版社/版次/SHA-256 |
+| A01-拍照成功返回真实照片 NOT RUN（模拟器虚拟相机） | 相机真实返回链路无设备证据 | 设备验证由 Muse 在已授权设备上做，不让家长装包或试机（小g 2026-11-29 决定）；做不了标阻塞 |
+| A04-系统打印预览 NOT RUN | 打印预览链路无设备证据 | 设备验证由 Muse 在已授权设备上做（如需打印），不让家长装包或试机；安装前检查签名兼容与可用备份 |
+| A04-整机覆盖安装 NOT RUN | 从 V0.1 覆盖安装保留数据未在整机验证（迁移逻辑已有 MigrationTest） | 签名已核对：93e779b 与 V0.1 签名不同，不能覆盖安装（见 §2）；覆盖升级须用同一签名重新打包并另行证明错题/映射/复习历史保留 |
 | T01-加密 PDF NOT RUN | 加密样本导入路径未验证 | 有加密样本工具后再补，或以损坏样本的失败路径为近似证据（不冒充） |
-| API 34 模拟器已放弃 | macos-26 与 macos-15 两个镜像、三轮（run 46014921637、46019892446、46085305077）全部 `HVF error: HV_UNSUPPORTED`，模拟器启动即死，0 测试；该舰队不暴露 HVF，非偶发 | 已从矩阵删除，不再烧 macOS 分钟；API 34 行为改由 API 24 模拟器 + 真机 5 分钟验收覆盖（由小g裁决：接受或另寻设备/服务） |
+| API 34 模拟器已放弃 | macos-26 与 macos-15 两个镜像、三轮（run 46014921637、46019892446、46085305077）全部 `HVF error: HV_UNSUPPORTED`，模拟器启动即死，0 测试；该舰队不暴露 HVF，非偶发 | 已从矩阵删除，不再烧 macOS 分钟；API 34 行为改由 API 24 模拟器 + Muse 的设备验证覆盖（小g 2026-11-29 决定：设备验证由我执行） |
 | API 24 模拟器安装已通，测试 4 跑 4 失败 + 进程崩溃 | run 46089141772：安装成功（15 分钟超时有效），4 个测试执行、4 个失败（2 个选择器歧义已修、1 个焦点超时未定性、1 个随进程崩溃中断），其余 18 个未跑；崩溃原因未知（无 logcat） | 选择器修复 + logcat 导出已推，新轮验证；若崩溃复现，用 logcat 定根因；若焦点超时复现，评估 TCG 慢 vs 真问题 |
 | API 24 全量套件跑满 60 分钟超时 | run 46091164210：emulator 任务被取消，0 测试产物、job 日志取不到；22 个测试在 TCG 下全量跑逼近 60 分钟上限（未证实是超时还是某测试挂死） | 已拆成两个并行任务（A01+A02 / A03+A04+T01），新轮验证；若某一半仍超时，定位到那一半再拆或只认真机验收 |
 | API 24 拆分后两半同时超时 | run 46097094796：a01-a02 与 a03-a04-t01 双双跑满 60 分钟被取消，0 产物、日志取不到；半套件按上轮速度应在 35 分钟内跑完，排除“套件太长”，疑为某测试挂死或 `--tests` 过滤未生效（未证实） | 诊断轮：只跑 A01 / A02 各一个类，新轮验证；按结果定位挂点或恢复正常矩阵 |
@@ -334,9 +351,11 @@
 | 确认入库后关 Activity 崩（run 46148255433） | e2e 已走到最后一步：确认页断言、点确认入库、回到拍照页全过；失败在 Activity 销毁时，Navigation 2.7.7 抛 IllegalStateException——confirm 路由的 NavBackStackEntry 在 INITIALIZED 状态就被销毁；代理第二次真实调用 OK（1806+419 tokens，¥0.0061）；落库核对尚未跑到 | 测试在回到拍照页后先 waitForIdle 再睡 1 秒、让导航落定才关 Activity；若仍崩，按应用侧导航问题定位 |
 | CI 任务启动即失败（run 46150447574/46150452222/46152608056，9638f00） | 三个 run＋rerun＋新触发，全部任务启动约 2 秒后失败，steps 为空、无日志、日志包为空、check-run 无注解；GitHub Status 显示全部正常；9638f00 只改测试与报告、未动 workflow，26 分钟前同一 workflow 是绿的 | 已核实：Billing 截图显示 11 月 Linux 1,462.67 分钟＋macOS 52 分钟（按 10 倍计 520 分钟），合计约 1,983 分钟，免费额度 2,000 分钟基本用完；加付款方式按量计费或等 12 月 1 日重置，恢复后重新触发，无需改代码 |
 | B01 代理单测 CI 已跑通 | run 46085305077：`20 passed`（CI 首次真正执行，pipefail 修复有效） | 已解决，无下一步 |
-| ConfirmRegressionTest 两项 NOT RUN | 确认入库后关 Activity 崩（run 46148255433）是否复现、是否已修，均无设备证据 | 额度恢复后用 confirm-regression 任务跑两项，附具名 XML + 设备关闭前 logcat；若复现，按应用侧导航问题定位修 |
+| ConfirmRegressionTest 两项：1 失败（崩溃复现）+ 1 未跑 | run 46203883348：`confirmSurvivesActivityRecreate` FAIL，进程崩溃，堆栈与 run 46148255433 相同；`confirmPersistsWhileActivityOpen` NOT RUN（进程死后没轮到它）。崩溃已在离线入口复现，**应用未修** | 定位导航根因并修应用代码（NavBackStackEntry 在 INITIALIZED 状态被销毁，confirm 路由）；修后用同一离线入口重跑两项验证；不做推测性修复 |
+| 确认后关 Activity 崩溃（应用缺陷，未修） | run 46148255433（e2e）与 run 46203883348（离线）两次独立复现，同一堆栈、同一路由 `confirm/{questionId}`；确认入库本身成功，崩在 Activity 销毁瞬间 | 定位根因（导航竞态或 back stack 生命周期），修应用代码后用离线入口重跑验证；修好前不做家庭验收 |
+| 93e779b APK 与 V0.1 签名不同 | 经核对：93e779b v2 证书 SHA-256 `AF:20:E7:93:…`，V0.1 为 `4A:A8:03:F9:…`，不同；仓库无固定 debug keystore，CI 每次生成临时 debug 密钥。versionCode 1→2 满足升级的版本要求，但签名不同会使覆盖安装被 Android 拒绝 | 覆盖升级须用同一签名重新打包（固定 debug keystore 或 release 签名）并另行证明图片、教材映射、复习历史保留；本预审包不标可升级 |
 ## 9. 结论（供小g裁决）
 
-TBD（CI 结果填入后：退回修复 / 待补证据 / 可做最后一次家庭验收 三档之一，并写明依据）。
+**证据已更新（2026-11-29，93e779b）**：离线回归跑过，崩溃已复现（1 失败、1 未跑），应用未修；93e779b 预审包已版本化另存（附校验和与签名证据），但与 V0.1 签名不同、不能覆盖安装。**本稿建议退回修复**，最终三档结论由小g裁决。
 
-预审稿说明（2026-11-28）：本版只为让小g先审已有证据，ConfirmRegressionTest 两项尚未运行，不作三档结论；不承诺可升级。
+预审稿说明（2026-11-29）：本版只为让小g先审已有证据；不承诺可升级、不可做家庭验收；公开 PR 不贴私人 Drive 链接或材料。
