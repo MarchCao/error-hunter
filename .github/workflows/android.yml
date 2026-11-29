@@ -268,8 +268,11 @@ jobs:
       - name: Start stub upstream (fixture only)
         # fixture-e2e：runner 本地 Chat Completions stub（proxy/stub_qwen.py），
         # 只记“收到一次请求且带合成图”，不记图片与请求体；不读真实 Secret。
+        # stub 从 app.py 复用 mock_analysis()，须先装依赖（此前在代理
+        # 启动步骤里才装，stub 先启动会 ModuleNotFoundError）。
         if: inputs.qa_mode == 'fixture-e2e'
         run: |
+          python -m pip install -r proxy/requirements.txt
           python proxy/stub_qwen.py --port 8001 --count-file "$GITHUB_WORKSPACE/proxy/stub-requests.jsonl" > proxy-stub.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8001/health && break || sleep 2; done
           curl -sf http://127.0.0.1:8001/health
