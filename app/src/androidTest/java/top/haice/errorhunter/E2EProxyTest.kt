@@ -1,8 +1,12 @@
 package top.haice.errorhunter
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasRole
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -138,7 +142,12 @@ class E2EProxyTest {
         // 从错题本打开同一题断言内容；新 Activity 从 Room 重新读库。
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("错题本").performClick()
+            // 首页同时有“错题本”快捷卡片（Button）与底部导航（Tab），
+            // onNodeWithText 会命中两个节点；只点底部导航的 Tab。
+            composeRule.onAllNodesWithText("错题本")
+                .filter(hasRole(Role.Tab))
+                .onFirst()
+                .performClick()
             waitForText(STEM)
             composeRule.onNodeWithText(STEM).performScrollTo().performClick()
             composeRule.onNodeWithText(STEM).performScrollTo().assertIsDisplayed()
