@@ -169,6 +169,19 @@ class MigrationCleanImageTest {
         assertEquals("学生版 PDF 不应嵌入旧作答图", 0, imageCount)
     }
 
+    /**
+     * 备份恢复入口：期望恢复成功，且旧 cleanImagePath 不被信任。
+     *
+     * run 46268960607 实测：restoreSnapshot 在提交时抛
+     * SQLiteConstraintException: FOREIGN KEY constraint failed (787)——
+     * restoreSnapshot 先 clearAllTables() 清掉知识树（knowledge_node），
+     * 快照又不含知识节点，而已确认题的 primaryNodeId（如 M_DEC_DIV_02）
+     * 有外键指向 knowledge_node(id)，重插题目即违反外键。V0.1 同款代码
+     * （main 分支实证），即备份恢复对任何已确认题自 V0.1 起就是坏的；
+     * 事务内失败会回滚，原库保留（“失败保留原库”成立，但恢复永不成功）。
+     * 本测试不断言该外键缺陷的修复方式，只保留期望行为断言：外键修好后，
+     * 应继续走到 cleanImagePath 置空的断言。
+     */
     @Test
     fun backupRestoreDoesNotTrustDirtyCleanImagePath() = runBlocking {
         val child = container().repository.getFirstChild()!!
