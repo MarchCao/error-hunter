@@ -218,7 +218,7 @@ def _fake_client_factory(response=None, exc=None):
     import httpx
 
     class FakeClient:
-        def __init__(self, timeout=None):
+        def __init__(self, *args, **kwargs):
             pass
 
         async def __aenter__(self):
@@ -320,3 +320,126 @@ def test_upstream_timeout_returns_504(monkeypatch):
         assert r.json()["error"]["retryable"] is True
     finally:
         _restore(old)
+
+
+# ---------- 一次上游尝试上限（小g 7249093648，CI 测试专用） ----------
+
+def _single_attempt_mode():
+    """启用一次上限并归零计数（用完恢复，避免污染其他测试）。"""
+    old_cap = app_module.SINGLE_UPSTREAM_ATTEMPT
+    app_module.SINGLE_UPSTREAM_ATTEMPT = True
+    app_module._reset_upstream_attempts()
+    return old_cap
+
+
+def _restore_single_attempt(old_cap):
+    app_module.SINGLE_UPSTREAM_ATTEMPT = old_cap
+    app_module._reset_upstream_attempts()
+
+
+def _counting_fake_client_factory(response=None, exc=None):
+    """与 _fake_client_factory 同款，另记 post() 调用次数。"""
+    import httpx
+    calls = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            calls.append(url)
+            if exc is not None:
+                raise exc
+            return response
+
+    return FakeClient, calls
+
+
+def _analyze_body(request_id):
+    return {
+        "request_id": request_id, "knowledge_tree_version": "math-g5-v1",
+        "images": [{"role": "original", "mime": "image/jpeg", "base64": IMG}],
+        "candidate_nodes": [{"id": "M_DEC_DIV_02", "name": "除数是小数的小数除法"}],
+    }
+
+
+def test_single_attempt_second_call_refused(monkeypatch):
+    old = _real_mode_with_fake_key()
+    old_cap = _single_attempt_mode()
+    try:
+        fake, calls = _counting_fake_client_factory(
+            response=_FakeUpstreamResponse(200, _upstream_ok_payload(app_module.mock_analysis())))
+        monkeypatch.setattr(app_module.httpx, "AsyncClient", fake)
+        r1 = client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-1"))
+        assert r1.status_code == 200
+        r2 = client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-2"))
+        assert r2.status_code == 429
+        assert r2.json()["error"]["code"] == "single_attempt_exceeded"
+        assert "analysis" not in r2.json()
+        assert len(calls) == 1  # 上游只被调过一次
+        assert client.get("/health").json()["upstream_attempts"] == 1
+    finally:
+        _restore(old)
+        _restore_single_attempt(old_cap)
+
+
+def test_single_attempt_timeout_counts(monkeypatch):
+    import httpx
+
+    old = _real_mode_with_fake_key()
+    old_cap = _single_attempt_mode()
+    try:
+        fake, calls = _counting_fake_client_factory(exc=httpx.TimeoutException("timeout"))
+        monkeypatch.setattr(app_module.httpx, "AsyncClient", fake)
+        r1 = client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-t1"))
+        assert r1.status_code == 504  # 超时也算一次
+        r2 = client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-t2"))
+        assert r2.status_code == 429
+        assert r2.json()["error"]["code"] == "single_attempt_exceeded"
+        assert len(calls) == 1
+    finally:
+        _restore(old)
+        _restore_single_attempt(old_cap)
+
+
+def test_single_attempt_covers_toc_path(monkeypatch):
+    old = _real_mode_with_fake_key()
+    old_cap = _single_attempt_mode()
+    try:
+        fake, calls = _counting_fake_client_factory(
+            response=_FakeUpstreamResponse(200, _upstream_ok_payload(app_module.mock_analysis())))
+        monkeypatch.setattr(app_module.httpx, "AsyncClient", fake)
+        r1 = client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-c1"))
+        assert r1.status_code == 200
+        r2 = client.post("/v1/textbook/toc", headers=AUTH, json={
+            "request_id": "req-cap-c2", "textbook_title": "t", "page_count": 12,
+            "images": [], "page_numbers": [],
+        })
+        assert r2.status_code == 429  # 上限覆盖所有上游路径
+        assert r2.json()["error"]["code"] == "single_attempt_exceeded"
+        assert len(calls) == 1
+    finally:
+        _restore(old)
+        _restore_single_attempt(old_cap)
+
+
+def test_single_attempt_off_by_default(monkeypatch):
+    """默认关闭：生产行为不变，同一进程可多次上游调用。"""
+    old = _real_mode_with_fake_key()
+    try:
+        app_module._reset_upstream_attempts()
+        fake, calls = _counting_fake_client_factory(
+            response=_FakeUpstreamResponse(200, _upstream_ok_payload(app_module.mock_analysis())))
+        monkeypatch.setattr(app_module.httpx, "AsyncClient", fake)
+        assert client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-d1")).status_code == 200
+        assert client.post("/v1/analyze", headers=AUTH, json=_analyze_body("req-cap-d2")).status_code == 200
+        assert len(calls) == 2
+    finally:
+        _restore(old)
+        app_module._reset_upstream_attempts()

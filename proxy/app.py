@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -28,6 +29,42 @@ UPSTREAM_TIMEOUT = float(os.environ.get("UPSTREAM_TIMEOUT_S", "90"))
 # Mock 只在本地开发/测试时显式设置 MOCK_MODE=true 才启用，且响应会打标 model=mock-*。
 MOCK_MODE = os.environ.get("MOCK_MODE", "false").lower() == "true"
 USAGE_DB_PATH = os.environ.get("USAGE_DB_PATH", "./usage.db")
+# CI 测试专用一次上游尝试上限（小g 7249093648）：仅当 SINGLE_UPSTREAM_ATTEMPT=true
+# 才启用；默认关闭，生产行为不变。计数是进程级（CI 的 uvicorn 默认单 worker），
+# 在真正发出上游 POST 前占位——超时也算一次；并发的第二次直接拒绝。
+# 次数证明只看脱敏日志（upstream_attempts=N），不以金额或 usage DB 行数证明。
+SINGLE_UPSTREAM_ATTEMPT = os.environ.get("SINGLE_UPSTREAM_ATTEMPT", "false").lower() == "true"
+_upstream_attempts = 0
+_upstream_attempts_lock = threading.Lock()
+
+
+def _upstream_client() -> httpx.AsyncClient:
+    """上游客户端：直连，不读环境代理变量。
+    沙箱类环境的 NO_PROXY 含 IPv6 写法时，httpx 解析代理环境变量会在
+    AsyncClient 构造时直接抛错（还未发出请求），一次上限会被空耗；
+    上游固定是 Dashscope 公网端点或本地 stub，直连即正确。"""
+    return httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT, trust_env=False)
+
+
+def _claim_upstream_attempt() -> bool:
+    """占一次上游尝试：未启用上限时恒 True；启用时全程最多一次，第二次返回 False。"""
+    global _upstream_attempts
+    if not SINGLE_UPSTREAM_ATTEMPT:
+        return True
+    with _upstream_attempts_lock:
+        if _upstream_attempts >= 1:
+            print(f"upstream_attempts={_upstream_attempts} single_attempt_exceeded", flush=True)
+            return False
+        _upstream_attempts += 1
+        print(f"upstream_attempts={_upstream_attempts}", flush=True)
+        return True
+
+
+def _reset_upstream_attempts() -> None:
+    """测试专用：把上游尝试计数归零（生产代码不调用）。"""
+    global _upstream_attempts
+    with _upstream_attempts_lock:
+        _upstream_attempts = 0
 PROMPT_VERSION = "prompt-v1"
 MAX_IMAGES = 2
 MAX_REQUEST_BYTES = 10 * 1024 * 1024
@@ -213,6 +250,7 @@ def validate_analysis(a: dict, candidate_ids: set[str]) -> list[str]:
 def health():
     return {"status": "ok", "model": QWEN_MODEL, "mock_mode": MOCK_MODE,
             "key_configured": bool(DASHSCOPE_API_KEY),
+            "upstream_attempts": _upstream_attempts,
             "month_cost_cny": round(month_cost(), 4), "budget_cny": MONTHLY_BUDGET_CNY}
 
 @app.post("/v1/analyze")
@@ -236,6 +274,9 @@ async def analyze(req: AnalyzeRequest, request: Request, authorization: str | No
         record_usage(req.request_id, QWEN_MODEL, "MISCONFIGURED", None, None, None)
         return err(req.request_id, "server_misconfigured",
                    "代理未配置 API Key，真实分析不可用；请配置 DASHSCOPE_API_KEY 后重试", status=503)
+    if not _claim_upstream_attempt():
+        record_usage(req.request_id, QWEN_MODEL, "SINGLE_ATTEMPT_EXCEEDED", None, None, None)
+        return err(req.request_id, "single_attempt_exceeded", "测试环境一次上游尝试上限已用完", retryable=False, status=429)
     # 真实调用：兼容 Chat Completions，非流式；图片 Base64 Data URL 传入，不公开上传 OSS。
     content: list[dict] = [{"type": "text", "text": SYSTEM_PROMPT + "\n\n候选知识点ID：" +
                             json.dumps([{"id": n.id, "name": n.name} for n in req.candidate_nodes], ensure_ascii=False) +
@@ -244,7 +285,7 @@ async def analyze(req: AnalyzeRequest, request: Request, authorization: str | No
     for img in req.images:
         content.append({"type": "image_url", "image_url": {"url": f"data:{img.mime};base64,{img.base64}"}})
     try:
-        async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT) as client:
+        async with _upstream_client() as client:
             resp = await client.post(
                 QWEN_BASE_URL.rstrip("/") + "/chat/completions",
                 headers={"Authorization": f"Bearer {DASHSCOPE_API_KEY}"},
@@ -303,6 +344,9 @@ async def textbook_toc(req: TocRequest, authorization: str | None = Header(defau
         record_usage(req.request_id, QWEN_MODEL, "MISCONFIGURED", None, None, None)
         return err(req.request_id, "server_misconfigured",
                    "代理未配置 API Key，目录识别不可用；请配置 DASHSCOPE_API_KEY 后重试", status=503)
+    if not _claim_upstream_attempt():
+        record_usage(req.request_id, QWEN_MODEL, "SINGLE_ATTEMPT_EXCEEDED", None, None, None)
+        return err(req.request_id, "single_attempt_exceeded", "测试环境一次上游尝试上限已用完", retryable=False, status=429)
     # 真实调用：识别目录页中的章节结构（只做结构校验，节点白名单由客户端校验）。
     toc_prompt = (
         "你是教材目录识别助手。以下是教材目录页/章节首页图片（家长主动确认发送的必要页面）。"
@@ -316,7 +360,7 @@ async def textbook_toc(req: TocRequest, authorization: str | None = Header(defau
     for img in req.images:
         content.append({"type": "image_url", "image_url": {"url": f"data:{img.mime};base64,{img.base64}"}})
     try:
-        async with httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT) as client:
+        async with _upstream_client() as client:
             resp = await client.post(
                 QWEN_BASE_URL.rstrip("/") + "/chat/completions",
                 headers={"Authorization": f"Bearer {DASHSCOPE_API_KEY}"},

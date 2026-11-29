@@ -24,14 +24,27 @@ import org.junit.runner.RunWith
 import top.haice.errorhunter.platform.AnalyzerChoice
 
 /**
- * 端到端（Q02）：App → 用户代理 → 真实千问 → 确认入库。
+ * 端到端（Q02）：App → 用户代理 → 千问 → 确认入库。
  *
  * 只在 workflow_dispatch 手动触发的 e2e 任务里跑；代理跑在 CI runner
- * 本机（uvicorn + DASHSCOPE_API_KEY Secret），模拟器经 10.0.2.2 直连。
- * 代理地址与令牌由 instrumentation 参数传入（proxyUrl / proxyToken）；
- * 没传参数时跳过（不算失败），避免普通 PR 误跑真实调用。
+ * 本机（uvicorn），模拟器经 10.0.2.2 直连。代理地址与令牌由
+ * instrumentation 参数传入（proxyUrl / proxyToken）；没传参数时跳过
+ * （不算失败），避免普通 PR 误跑真实调用。
+ *
+ * 同一份测试跑两种模式（小g 7249093648、用户 2026-11-29 定）：
+ * - fixture-e2e：代理的 QWEN_BASE_URL 指到 runner 本地 Chat Completions
+ *   stub，占位 Key、不读真实 Secret，MOCK_MODE=false，走代理正常解析
+ *   与校验；报告明确标为 fixture。
+ * - real-e2e：代理连真实千问（DASHSCOPE_API_KEY Secret），全程最多一次
+ *   上游尝试（代理 SINGLE_UPSTREAM_ATTEMPT 上限兜底）。
+ *
  * 用合成图（3.6 ÷ 0.4，学生答案 0.9），期望正确答案 9、节点 M_DEC_DIV_02、
  * 模型 qwen3-vl-plus、来源 real（非 mock）。
+ *
+ * 修订（7249093648）：不用固定 sleep、不用“数据库第一题”——操作前后
+ * 取题目 ID 差集锁定本次新建的题；断言该题确认状态、分析记录与唯一
+ * 初始复习记录；不清数据关闭后重新启动 App，从错题本打开同一题断言
+ * 内容。仅测 Activity 重建不能代替冷启动这一段。
  */
 @RunWith(AndroidJUnit4::class)
 class E2EProxyTest {
@@ -39,10 +52,12 @@ class E2EProxyTest {
     @get:Rule
     val composeRule = createEmptyComposeRule()
 
+    private lateinit var childId: String
+
     @Before
     fun setUp() {
         resetAppState()
-        seedChild()
+        childId = seedChild().id
     }
 
     @Test
@@ -60,6 +75,10 @@ class E2EProxyTest {
         c.aiSettings.setMockEnabled(false)
         assertTrue("AI 应已配置", c.aiSettings.isAiConfigured())
         assertEquals("应选真实分析器", AnalyzerChoice.REAL, c.analyzerChoice())
+        // 操作前拍题目 ID 快照：确认后用差集锁定本次新建的题，不取“第一题”。
+        val beforeIds = runBlocking {
+            container().database.questionDao().observeByChild(childId).first().map { it.id }.toSet()
+        }
         // 种子图（与 A02 同一条 processBytes 处理链）。
         container().testCaptureSeedPath = seedCaptureImage()
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -103,28 +122,58 @@ class E2EProxyTest {
                     false
                 }
             }
-            // 回到拍照页后让导航彻底落定再关 Activity：navigate→pop 的
-            // NavBackStackEntry 若在 INITIALIZED 状态就被销毁，Navigation
-            // 2.7.7 会抛“State must be at least CREATED to move to
-            // DESTROYED”（run 46148255433：确认入库本身已成功，崩在
-            // Activity 销毁时）。等一帧再关。
+            // d853bbd 起 pop 由组合副作用发起，上面 waitUntil 等到拍照页
+            // 即为条件等待；不再用固定 sleep 等导航落定。
             composeRule.waitForIdle()
-            Thread.sleep(1000)
         }
-        // 落库核对：最新一题的分析结果按 question_id 持久化。
+        // 落库核对：按 ID 差集锁定本次新建的题，不取“最新一题”。
+        val newId = runBlocking {
+            val afterIds = container().database.questionDao().observeByChild(childId).first().map { it.id }.toSet()
+            val newIds = afterIds - beforeIds
+            assertEquals("应恰好新建一道题", 1, newIds.size)
+            newIds.first()
+        }
+        assertConfirmedInDb(newId)
+        // 冷启动重开（不清数据）：关掉当前 Activity，重新启动 App，
+        // 从错题本打开同一题断言内容；新 Activity 从 Room 重新读库。
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("错题本").performClick()
+            waitForText(STEM)
+            composeRule.onNodeWithText(STEM).performScrollTo().performClick()
+            composeRule.onNodeWithText(STEM).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("正确答案：9").performScrollTo().assertIsDisplayed()
+            assertConfirmedInDb(newId)
+            composeRule.waitForIdle()
+        }
+    }
+
+    /** 按题 ID 核对确认落库：状态、分析记录、唯一初始复习记录。 */
+    private fun assertConfirmedInDb(id: String) {
         runBlocking {
             val repo = container().repository
-            val child = repo.getFirstChild()!!
-            val q = container().database.questionDao().observeByChild(child.id).first().firstOrNull()
-            assertNotNull("应有一道新题", q)
-            assertEquals("确认后状态应为 CONFIRMED", "CONFIRMED", repo.getQuestion(q!!.id)?.status)
-            val row = container().database.analysisResultDao().getByQuestion(q.id)
+            val q = repo.getQuestion(id)
+            assertNotNull("题目应存在：$id", q)
+            assertEquals("确认后状态应为 CONFIRMED", "CONFIRMED", q!!.status)
+            assertEquals("题干应为合成题", STEM, q.stemText)
+            assertEquals("正确答案应为 9", "9", q.correctAnswer)
+            assertEquals("节点应为 M_DEC_DIV_02", "M_DEC_DIV_02", q.primaryNodeId)
+            val row = container().database.analysisResultDao().getByQuestion(id)
             assertNotNull("分析结果应已按 question_id 落库", row)
             assertEquals("应为真实来源", "real", row!!.source)
             assertEquals("模型应为 qwen3-vl-plus", "qwen3-vl-plus", row.model)
-            val a = repo.getAnalysisResult(q.id)
+            val a = repo.getAnalysisResult(id)
             assertEquals("正确答案应为 9", "9", a?.correctAnswer)
             assertEquals("节点应为 M_DEC_DIV_02", "M_DEC_DIV_02", a?.primaryNodeId)
+            assertNotNull("错点卡应已入库", container().database.errorSummaryDao().getByQuestion(id))
+            val state = container().database.reviewStateDao().getByQuestion(id)
+            assertNotNull("初始复习状态应存在", state)
+            assertEquals("初始复习 stage 应为 0", 0, state!!.stage)
+            assertEquals("初始复习应为 DUE", "DUE", state.status)
+            assertEquals(
+                "复习状态应只有一条",
+                1, container().database.reviewStateDao().getAll().size,
+            )
         }
     }
 
@@ -146,5 +195,29 @@ class E2EProxyTest {
             }.getOrElse { "<语义树读取失败：${it.message}>" }
             throw AssertionError("等“发送给千问分析”按钮 10 秒超时，当前界面语义树：\n$tree", e)
         }
+    }
+
+    /** 等指定文本出现（onAllNodes 计数；waitUntil 条件里不能用断言类调用）。 */
+    private fun waitForText(text: String, timeoutMs: Long = 10_000) {
+        try {
+            composeRule.waitUntil(timeoutMs) {
+                try {
+                    composeRule.onAllNodesWithText(text, substring = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                } catch (e: Exception) {
+                    false
+                }
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val tree = runCatching {
+                composeRule.onRoot().printToString()
+            }.getOrElse { "<语义树读取失败：${it.message}>" }
+            throw AssertionError("等“$text”${timeoutMs}ms 超时，当前界面语义树：\n$tree", e)
+        }
+    }
+
+    companion object {
+        /** 合成题题干（stub/真实千问返回的 stem_text）。 */
+        const val STEM = "计算：3.6 ÷ 0.4"
     }
 }

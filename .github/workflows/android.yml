@@ -5,9 +5,11 @@ name: Android CI
 # A01–A04 / T01 由 emulator 任务在 API 24 与 API 34 模拟器上跑仪器测试。
 # 真实千问（Q01）与真实教材（T02）不在普通 CI 内，见 QA 报告 BLOCKED 项。
 # 端到端（Q02，E2EProxyTest）只在 workflow_dispatch 手动触发且
-# qa_mode == 'real-e2e' 时由 e2e 任务跑：
-# 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），模拟器经
+# qa_mode == 'real-e2e'（真实千问）或 'fixture-e2e'（本地 stub 演练）
+# 时由 e2e 任务跑：代理跑在 runner 本机（uvicorn），模拟器经
 # 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env 与仪器参数。
+# fixture-e2e 不读 DASHSCOPE Secret（占位 Key + 本地 stub），
+# real-e2e 才读 Secret；两种模式都开 SINGLE_UPSTREAM_ATTEMPT 上限。
 # 确认页回归（ConfirmRegressionTest）只在 workflow_dispatch 手动触发且
 # qa_mode == 'confirm-regression'（默认）时由 confirm-regression 任务跑，
 # 与 e2e 分开：不起代理、不调千问、不用 Secret
@@ -34,6 +36,7 @@ on:
         options:
           - confirm-regression
           - real-e2e
+          - fixture-e2e
 
 jobs:
   build:
@@ -226,14 +229,19 @@ jobs:
           if-no-files-found: warn
 
   e2e:
-    # 真实端到端（Q02）：只在 workflow_dispatch 手动触发且
-    # qa_mode == 'real-e2e' 时跑（默认 confirm-regression 不进此任务，
-    # 不读 DASHSCOPE Secret、不启动真实千问代理）。
-    # 代理跑在 runner 本机（uvicorn + DASHSCOPE_API_KEY Secret），
-    # 模拟器经 10.0.2.2 直连；令牌在 job 内生成，同时传给代理 env
-    # 与仪器参数。needs: build——测试代码编译失败时直接拦住，不烧
-    # 模拟器分钟。跑完上传测试报告 + 代理 usage.db（仅元数据，无图无答案）。
-    if: github.event_name == 'workflow_dispatch' && inputs.qa_mode == 'real-e2e'
+    # 端到端（Q02）：只在 workflow_dispatch 手动触发且
+    # qa_mode == 'real-e2e'（真实千问）或 'fixture-e2e'（本地 stub 演练）
+    # 时跑（默认 confirm-regression 不进此任务）。
+    # fixture-e2e 不读 DASHSCOPE Secret、不调真实千问：代理的
+    # QWEN_BASE_URL 指 runner 本地 stub（proxy/stub_qwen.py），占位 Key，
+    # MOCK_MODE=false 走代理正常解析与校验；报告明确标为 fixture。
+    # real-e2e 才读 Secret、调真实千问，全程最多一次上游尝试
+    # （代理 SINGLE_UPSTREAM_ATTEMPT 上限兜底）。
+    # 代理跑在 runner 本机（uvicorn），模拟器经 10.0.2.2 直连；令牌在
+    # job 内生成，同时传给代理 env 与仪器参数。needs: build——测试代码
+    # 编译失败时直接拦住，不烧模拟器分钟。跑完上传测试报告 + 代理
+    # usage.db（仅元数据，无图无答案）。
+    if: github.event_name == 'workflow_dispatch' && (inputs.qa_mode == 'real-e2e' || inputs.qa_mode == 'fixture-e2e')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -257,7 +265,16 @@ jobs:
           cache-dependency-path: proxy/requirements.txt
       - name: Generate proxy token
         run: echo "E2E_PROXY_TOKEN=$(openssl rand -hex 32)" >> $GITHUB_ENV
-      - name: Start local proxy on the runner
+      - name: Start stub upstream (fixture only)
+        # fixture-e2e：runner 本地 Chat Completions stub（proxy/stub_qwen.py），
+        # 只记“收到一次请求且带合成图”，不记图片与请求体；不读真实 Secret。
+        if: inputs.qa_mode == 'fixture-e2e'
+        run: |
+          python proxy/stub_qwen.py --port 8001 --count-file "$GITHUB_WORKSPACE/proxy/stub-requests.jsonl" > proxy-stub.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8001/health && break || sleep 2; done
+          curl -sf http://127.0.0.1:8001/health
+      - name: Start local proxy on the runner (real)
+        if: inputs.qa_mode == 'real-e2e'
         env:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
         run: |
@@ -265,6 +282,7 @@ jobs:
           export APP_ACCESS_TOKEN="$E2E_PROXY_TOKEN"
           export QWEN_MODEL=qwen3-vl-plus
           export MOCK_MODE=false
+          export SINGLE_UPSTREAM_ATTEMPT=true
           export MONTHLY_BUDGET_CNY=10
           export INPUT_PRICE_PER_1K_CNY=0.0010
           export OUTPUT_PRICE_PER_1K_CNY=0.0103
@@ -272,6 +290,38 @@ jobs:
           nohup python -m uvicorn app:app --app-dir proxy --host 0.0.0.0 --port 8000 > proxy-e2e.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break || sleep 2; done
           curl -sf http://127.0.0.1:8000/health
+      - name: Start local proxy on the runner (fixture)
+        # fixture-e2e：占位 Key，不读真实 Secret；QWEN_BASE_URL 指本地 stub；
+        # MOCK_MODE=false 走代理正常解析与校验；一次上游尝试上限兜底。
+        if: inputs.qa_mode == 'fixture-e2e'
+        run: |
+          python -m pip install -r proxy/requirements.txt
+          export APP_ACCESS_TOKEN="$E2E_PROXY_TOKEN"
+          export DASHSCOPE_API_KEY="fixture-placeholder-key"
+          export QWEN_BASE_URL="http://127.0.0.1:8001"
+          export QWEN_MODEL=qwen3-vl-plus
+          export MOCK_MODE=false
+          export SINGLE_UPSTREAM_ATTEMPT=true
+          export MONTHLY_BUDGET_CNY=10
+          export INPUT_PRICE_PER_1K_CNY=0.0010
+          export OUTPUT_PRICE_PER_1K_CNY=0.0103
+          export USAGE_DB_PATH="$GITHUB_WORKSPACE/proxy/usage-e2e.db"
+          nohup python -m uvicorn app:app --app-dir proxy --host 0.0.0.0 --port 8000 > proxy-e2e.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/health && break || sleep 2; done
+          curl -sf http://127.0.0.1:8000/health
+      - name: Pre-flight health check (no real request)
+        # 小g 7249093648：启动前只用 health 核对 key 已配置、Mock 关、
+        # 目标模型对、上游尝试数为 0，不用真实请求预热。
+        run: |
+          python3 - <<'EOF'
+          import json, urllib.request
+          h = json.load(urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=10))
+          assert h["key_configured"] is True, h
+          assert h["mock_mode"] is False, h
+          assert h["model"] == "qwen3-vl-plus", h
+          assert h["upstream_attempts"] == 0, h
+          print("health ok:", h)
+          EOF
       - name: Run end-to-end test on API 24
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -286,6 +336,21 @@ jobs:
           # 小g 预审 0c39f99：logcat 在模拟器退出前采（script 内、timeout 60），
           # 旧的 action 之后 Dump 步骤已删（模拟器已关，取不到且会截空文件）。
           script: timeout 1500 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=top.haice.errorhunter.E2EProxyTest -Pandroid.testInstrumentationRunnerArguments.proxyUrl=http://10.0.2.2:8000 -Pandroid.testInstrumentationRunnerArguments.proxyToken=$E2E_PROXY_TOKEN --stacktrace; TEST_EXIT=$?; timeout 60 adb logcat -d > logcat-e2e.txt || true; mkdir -p qa-screenshots; timeout 60 adb pull /sdcard/Android/data/top.haice.errorhunter/files/qa-screenshots qa-screenshots || true; exit $TEST_EXIT
+      - name: Assert fixture upstream count is exactly one
+        # fixture-e2e：stub 只应收到一次带合成图的请求；代理日志应记
+        # upstream_attempts=1。次数证明只看这两处脱敏计数，不看金额
+        # 或 usage DB 行数。测试失败时也要留证据，故 always()。
+        if: always() && inputs.qa_mode == 'fixture-e2e'
+        run: |
+          python3 - <<'EOF'
+          import json
+          lines = [json.loads(l) for l in open("proxy/stub-requests.jsonl", encoding="utf-8") if l.strip()]
+          assert len(lines) == 1, lines
+          assert lines[0]["has_image"] is True, lines
+          assert lines[0]["model"] == "qwen3-vl-plus", lines
+          print("stub requests:", lines)
+          EOF
+          grep -q "upstream_attempts=1" proxy-e2e.log
       - name: Upload logcat
         if: always()
         uses: actions/upload-artifact@v4
@@ -308,6 +373,8 @@ jobs:
           path: |
             proxy-e2e.log
             proxy/usage-e2e.db
+            proxy-stub.log
+            proxy/stub-requests.jsonl
           if-no-files-found: warn
 
   confirm-regression:
