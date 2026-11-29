@@ -68,6 +68,17 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
     var loaded by remember { mutableStateOf(false) }
     // V0.2：默认以可读卡片展示分析结果，仅点击“编辑”时显示表单。
     var editing by remember { mutableStateOf(false) }
+    // 待返回：与 CaptureScreen 同理，Room 写完后的 popBackStack() 不直接放在
+    // 协程恢复点上，改为状态驱动，由组合副作用发起（见下 LaunchedEffect）。
+    var pendingPop by remember { mutableStateOf(false) }
+
+    // 导航根因同 CaptureScreen（run 46203883348）：确认/暂存的 Room 事务提交后，
+    // 只置 pendingPop，由副作用阶段执行 popBackStack()。
+    LaunchedEffect(pendingPop) {
+        if (!pendingPop) return@LaunchedEffect
+        pendingPop = false
+        navController.popBackStack()
+    }
 
     LaunchedEffect(questionId) {
         val q = repo.getQuestion(questionId)
@@ -240,7 +251,7 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
                         )
                         repo.confirmQuestion(q.id, stem, q.answerType, correctAnswer,
                             steps.lines().filter { it.isNotBlank() }, nodeId, analysis, q.cleanImagePath)
-                        navController.popBackStack()
+                        pendingPop = true
                     }
                 }
             }
@@ -252,7 +263,7 @@ fun ConfirmScreen(navController: NavController, questionId: String) {
                     it.copy(stemText = stem, correctAnswer = correctAnswer.ifBlank { null },
                         primaryNodeId = nodeId, status = "DRAFT")
                 }
-                navController.popBackStack()
+                pendingPop = true
             }
         }, Modifier.fillMaxWidth()) { Text("暂存草稿") }
     }

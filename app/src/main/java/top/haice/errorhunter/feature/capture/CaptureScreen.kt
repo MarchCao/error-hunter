@@ -95,6 +95,21 @@ fun CaptureScreen(navController: NavController) {
     var masks by remember { mutableStateOf<List<FileStore.CropRect>>(emptyList()) }
     var analyzing by remember { mutableStateOf(false) }
     var analyzeJob by remember { mutableStateOf<Job?>(null) }
+    // 待跳转的确认页草稿 ID：导航须由组合内的副作用发起（见下 LaunchedEffect）。
+    var pendingConfirmId by remember { mutableStateOf<String?>(null) }
+
+    // 导航根因（run 46203883348）：直接在协程里调 navController.navigate()，
+    // 协程在 Room 挂起后恢复时调用，会落在 NavHost 转场/组合的不一致时机，
+    // 新 NavBackStackEntry 的 Lifecycle 停在 INITIALIZED——确认页不显示，
+    // 关 Activity 时 NavController 试图把它移到 DESTROYED 而崩溃
+    // （IllegalStateException: State must be at least CREATED to move to DESTROYED）。
+    // 改为状态驱动：Room 写完后只置 pendingConfirmId，由下面的 LaunchedEffect
+    // 在组合的副作用阶段发起导航；页面离组合时 effect 取消，导航不会落到已死的栈上。
+    LaunchedEffect(pendingConfirmId) {
+        val id = pendingConfirmId ?: return@LaunchedEffect
+        pendingConfirmId = null
+        navController.navigate(Routes.confirm(id))
+    }
     // V0.2：进程重建可恢复的关键状态（路径字符串，而非内存中的 Uri/对象）
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var processedPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -363,7 +378,7 @@ fun CaptureScreen(navController: NavController) {
                                 repo.updateAttemptEvidence(draft0.id, resp.analysis.originalAnswer, resp.analysis.originalWork)
                                 repo.setQuestionStatus(draft0.id, "NEED_CONFIRM")
                                 repo.recordUsage(resp.requestId, resp.model, "OK", resp.usage.inputTokens, resp.usage.outputTokens, resp.usage.estimatedCostCny)
-                                navController.navigate(Routes.confirm(draft0.id))
+                                pendingConfirmId = draft0.id
                             }.onFailure { e ->
                                 repo.setQuestionStatus(draft0.id, "DRAFT")
                                 status = "分析失败：${mapAnalyzeError(e)}草稿已保留，可改用手动录入。"
@@ -397,7 +412,7 @@ fun CaptureScreen(navController: NavController) {
                         source = "manual",
                     )
                     cleanPath?.let { repo.updateDraft(draft.id) { q -> q.copy(cleanImagePath = it) } }
-                    navController.navigate(Routes.confirm(draft.id))
+                    pendingConfirmId = draft.id
                 }
             }, Modifier.fillMaxWidth()) { Text("手动录入（不联网）") }
             Text("未点击“发送给千问分析”前，图片不会上传。", modifier = Modifier.padding(top = 8.dp))
