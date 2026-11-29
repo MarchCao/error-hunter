@@ -1,0 +1,194 @@
+package top.haice.errorhunter
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import top.haice.errorhunter.platform.BackupManager
+import top.haice.errorhunter.platform.PdfExporter
+import top.haice.errorhunter.platform.PdfQuestionSnapshot
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+
+/**
+ * 迁移验收（用户 PR #1 评论 7251516528，单列）：
+ * V0.1 createDraft 把首张原始作答图写入 cleanImagePath（main 分支实证：
+ * cleanImagePath = imagePaths.firstOrNull()）；V0.2 的 MIGRATION_1_2 与
+ * 备份恢复（restoreSnapshot 直接 insert）均未清理该字段；学生端（复习页、
+ * 学生版 PDF）按 cleanImagePath 显示图片，会看到原始作答图。
+ *
+ * 三项均断言期望行为——迁移与备份恢复两条入口都保留家长端原始证据，
+ * 学生端及学生版 PDF 不展示旧作答图；旧字段不能默认信任，只有确认为
+ * 干净题图的文件才能进入学生侧。修复落地前三项失败即为缺陷实证，
+ * 修复后应全过。
+ * 只用合成水印图，不用真实作业照片；不调千问；不碰家庭设备。
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationCleanImageTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    @Before
+    fun setUp() {
+        resetAppState()
+        seedChild()
+    }
+
+    private fun launchHome(): ActivityScenario<MainActivity> =
+        ActivityScenario.launch(MainActivity::class.java).also {
+            composeRule.waitForIdle()
+        }
+
+    /** 带明显答案水印的合成原图：题干 + 红色“答案：9”水印。 */
+    private fun watermarkedAnswerBytes(): ByteArray {
+        val bmp = Bitmap.createBitmap(400, 260, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(Color.WHITE)
+        val black = Paint().apply { color = Color.BLACK; textSize = 40f }
+        canvas.drawText("3.6 ÷ 0.4 = ?", 20f, 90f, black)
+        val red = Paint().apply {
+            color = Color.RED; textSize = 64f; typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText("答案：9", 20f, 200f, red)
+        return ByteArrayOutputStream().use { out ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            out.toByteArray()
+        }
+    }
+
+    /**
+     * 按 V0.1 状态建一题已确认错题：原始作答图存 images/original/（经
+     * FileStore.processBytes，与相册导入同一条处理链），cleanImagePath
+     * 指原始图（V0.1 createDraft 的写法），attempt 记录保留原始证据。
+     * 返回（题目 ID，原始图相对路径）。
+     */
+    private fun seedDirtyQuestion(childId: String): Pair<String, String> = runBlocking {
+        val repo = container().repository
+        val rawPath = container().fileStore
+            .processBytes(watermarkedAnswerBytes(), "orig-mig-${UUID.randomUUID()}.jpg").relativePath
+        val draft = repo.createDraft(
+            childId, "", "UNKNOWN", null, null,
+            listOf(rawPath), listOf("hash-mig"), "0.9", "3.6 ÷ 4 = 0.9", "manual",
+        )
+        repo.confirmQuestion(
+            draft.id, "计算：3.6 ÷ 0.4（迁移水印题）", "NUMERIC", "9",
+            listOf("被除数和除数同时乘10", "36 ÷ 4 = 9"),
+            "M_DEC_DIV_02", mockAnalysis(), rawPath,
+        )
+        makeDueToday(draft.id)
+        draft.id to rawPath
+    }
+
+    private fun enterStudentMode() {
+        composeRule.onNodeWithText("进入学生模式").performScrollTo().performClick()
+    }
+
+    private fun waitForNode(text: String) {
+        composeRule.waitUntil(10_000) {
+            try {
+                composeRule.onNodeWithText(text, substring = true).assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        }
+    }
+
+    @Test
+    fun studentReviewDoesNotShowMigratedAnswerImage() {
+        val child = runBlocking { container().repository.getFirstChild()!! }
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        launchHome().use {
+            enterStudentMode()
+            composeRule.waitForIdle()
+            waitForNode("计算：3.6 ÷ 0.4（迁移水印题）")
+            composeRule.onNodeWithText("计算：3.6 ÷ 0.4（迁移水印题）", substring = true)
+                .assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            // 期望：学生复习页不展示旧作答图（题图节点不存在）。
+            composeRule.onNodeWithContentDescription("题图").assertDoesNotExist()
+            // 题干本身仍可见（只禁图，不禁题）。
+            composeRule.onNodeWithText("计算：3.6 ÷ 0.4", substring = true).assertIsDisplayed()
+        }
+        // 家长端原始证据保留：原始文件仍在、attempt 记录仍指向它。
+        runBlocking {
+            val repo = container().repository
+            assertTrue("原始图文件应保留", File(targetContext().filesDir, rawPath).exists())
+            val attempts = repo.getAttempts(qid)
+            assertTrue(
+                "attempt 应保留原始图路径",
+                attempts.any { it.originalImagePathsJson.contains(rawPath) },
+            )
+        }
+    }
+
+    @Test
+    fun studentPdfDoesNotEmbedMigratedAnswerImage() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        val q = container().repository.getQuestion(qid)!!
+        val snap = PdfQuestionSnapshot(
+            displayNo = q.displayNo,
+            stemText = q.stemText,
+            correctAnswer = q.correctAnswer,
+            solutionSteps = listOf("被除数和除数同时乘10", "36 ÷ 4 = 9"),
+            errorType = "RULE",
+            observedError = "只移动了除数的小数点",
+            correctAction = "两个数同时扩大10倍，再计算",
+            nodeName = "除数是小数的小数除法",
+            cleanImagePath = rawPath,
+        )
+        val exporter = PdfExporter(targetContext())
+        val student = exporter.export("MIG-QA-01", PdfExporter.Edition.STUDENT, listOf(snap))
+        assertTrue("学生版 PDF 应生成", student.exists() && student.length() > 0)
+        val bytes = student.readBytes().toString(Charsets.ISO_8859_1)
+        val imageCount = "/Subtype /Image".toRegex().findAll(bytes).count()
+        assertEquals("学生版 PDF 不应嵌入旧作答图", 0, imageCount)
+    }
+
+    @Test
+    fun backupRestoreDoesNotTrustDirtyCleanImagePath() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        val repo = container().repository
+        val snap = repo.buildBackupSnapshot()
+        val bytes = container().backupManager.exportFromSnapshot("mig-test-123", "math-g5-v1", snap)
+        val plain = container().backupManager.decryptAndVerify("mig-test-123", bytes).getOrThrow()
+        val restored = Json { ignoreUnknownKeys = true }
+            .decodeFromString(BackupManager.Snapshot.serializer(), plain)
+        repo.restoreSnapshot(restored)
+        val q = repo.getQuestion(qid)
+        assertNotNull("恢复后题目应存在", q)
+        assertNull("恢复后旧 cleanImagePath 不应被信任（期望置空）", q!!.cleanImagePath)
+        // 复习历史保留：reviewState 仍在。
+        assertNotNull("恢复后复习状态应保留", repo.getReviewState(qid))
+        // 家长端原始证据保留：原始文件仍在、attempt 记录仍指向它。
+        assertTrue("原始图文件应保留", File(targetContext().filesDir, rawPath).exists())
+        assertTrue(
+            "attempt 应保留原始图路径",
+            repo.getAttempts(qid).any { it.originalImagePathsJson.contains(rawPath) },
+        )
+    }
+}

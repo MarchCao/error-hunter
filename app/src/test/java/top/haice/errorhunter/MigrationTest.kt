@@ -77,6 +77,34 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate_preservesDirtyCleanImagePath_asIs() {
+        // 现状记录（迁移缺陷，用户 PR #1 评论 7251516528 待验证）：
+        // V0.1 createDraft 把首张原始作答图写入 cleanImagePath（main 分支实证：
+        // cleanImagePath = imagePaths.firstOrNull()）；MIGRATION_1_2 未清理该字段，
+        // 迁移后脏值原样保留。学生端（复习页、学生版 PDF）按 cleanImagePath 显示
+        // 图片，会看到原始作答图；备份恢复（restoreSnapshot 直接 insert）同理。
+        // 期望（修复时改为断言 IS NULL）：迁移应将非 images/clean/ 路径置空，
+        // 原始证据保留在 question_attempt.originalImagePathsJson 里。
+        // 本测试只记录现状、不钉期望，修复落地时改断言；不破坏 PR 门。
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            conn.createStatement().use { st ->
+                st.execute("PRAGMA foreign_keys=ON")
+                v1Ddl.forEach { st.execute(it) }
+                st.execute(
+                    "INSERT INTO `question` VALUES ('q-dirty','child-1',1,'math',5,'PEP_PROVISIONAL'," +
+                        "NULL,'计算：3.6 ÷ 0.4','NUMERIC','9','[]',0,'images/original/answer.jpg'," +
+                        "'hash1','CONFIRMED',1000,1000,1,NULL)",
+                )
+                Migrations.STATEMENTS_1_2.forEach { st.execute(it) }
+                st.executeQuery("SELECT cleanImagePath FROM `question` WHERE id='q-dirty'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("images/original/answer.jpg", rs.getString(1))
+                }
+            }
+        }
+    }
+
+    @Test
     fun migrate_isIdempotent() {
         // CREATE TABLE IF NOT EXISTS：重复执行不报错（升级重试安全）。
         DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
