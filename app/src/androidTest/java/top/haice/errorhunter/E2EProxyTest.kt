@@ -1,9 +1,10 @@
 package top.haice.errorhunter
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filter
-import androidx.compose.ui.test.hasRole
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -143,9 +144,9 @@ class E2EProxyTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             // 首页同时有“错题本”快捷卡片（Button）与底部导航（Tab），
-            // onNodeWithText 会命中两个节点；只点底部导航的 Tab。
+            // onNodeWithText 会命中两个节点；按 Role 只点底部导航的 Tab。
             composeRule.onAllNodesWithText("错题本")
-                .filter(hasRole(Role.Tab))
+                .filter(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
                 .onFirst()
                 .performClick()
             waitForText(STEM)
