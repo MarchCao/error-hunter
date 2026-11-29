@@ -150,8 +150,11 @@ class E2EProxyTest {
                 .onFirst()
                 .performClick()
             waitForText(STEM)
-            composeRule.onNodeWithText(STEM).performScrollTo().performClick()
-            composeRule.onNodeWithText(STEM).performScrollTo().assertIsDisplayed()
+            composeRule.onAllNodesWithText(STEM, substring = true)
+                .onFirst()
+                .performScrollTo()
+                .performClick()
+            composeRule.onNodeWithText(STEM, substring = true).performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("正确答案：9").performScrollTo().assertIsDisplayed()
             assertConfirmedInDb(newId)
             composeRule.waitForIdle()
@@ -165,7 +168,10 @@ class E2EProxyTest {
             val q = repo.getQuestion(id)
             assertNotNull("题目应存在：$id", q)
             assertEquals("确认后状态应为 CONFIRMED", "CONFIRMED", q!!.status)
-            assertEquals("题干应为合成题", STEM, q.stemText)
+            // 题干只断言含原题子串：fixture 的固定题干是“计算：3.6 ÷ 0.4”，
+            // 真实千问如实转录图片上的“3.6 ÷ 0.4 = ?”——两种写法都含
+            // STEM，断言 exact 文本会在真实模式误杀（run 46264994919）。
+            assertTrue("题干应含原题", q.stemText.contains(STEM))
             assertEquals("正确答案应为 9", "9", q.correctAnswer)
             assertEquals("节点应为 M_DEC_DIV_02", "M_DEC_DIV_02", q.primaryNodeId)
             val row = container().database.analysisResultDao().getByQuestion(id)
@@ -227,7 +233,8 @@ class E2EProxyTest {
     }
 
     companion object {
-        /** 合成题题干（stub/真实千问返回的 stem_text）。 */
-        const val STEM = "计算：3.6 ÷ 0.4"
+        /** 合成题原题子串探针：fixture 题干“计算：3.6 ÷ 0.4”与真实千问
+         * 转录“3.6 ÷ 0.4 = ?”都含它；断言只用子串，不钉 exact 文本。 */
+        const val STEM = "3.6 ÷ 0.4"
     }
 }
