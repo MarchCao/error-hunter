@@ -108,9 +108,22 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         d
     }
 
+    /**
+     * 修复 3（小g 裁决 7265618875）：API 24/25 没有 PBKDF2 SecretKeyFactory
+     * （API 26 才引入），直接调会抛 NoSuchAlgorithmException，备份导出与
+     * 导入在 Android 7 上即失败。先试平台实现，缺失时复用 PinStore 的
+     * Mac 手算 PBKDF2-HmacSHA256（同一算法、同一参数：210,000 轮、256 位，
+     * 输出逐字节一致，见 BackupKeyTest）。备份格式（MAGIC+salt+nonce+GCM）
+     * 与参数不变，旧格式包仍可解密。
+     */
     private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password.toCharArray(), salt, 210_000, 256)
-        return SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
+        val bytes = try {
+            val spec = PBEKeySpec(password.toCharArray(), salt, 210_000, 256)
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } catch (e: java.security.NoSuchAlgorithmException) {
+            pbkdf2Sha256Manual(password.toCharArray(), salt, 210_000, 32)
+        }
+        return SecretKeySpec(bytes, "AES")
     }
 
     /** 格式：MAGIC(4) + salt(16) + nonce(12) + ciphertext(GCM tag 128bit)。 */

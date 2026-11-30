@@ -274,10 +274,9 @@ class MigrationCleanImageTest {
         assertTrue("应能提交一次复习", repo.submitReview(qid, "APP", ReviewEngine.ReviewResult.SOLO_OK, false, false, "9", null))
         val snap = repo.buildBackupSnapshot()
         // 恢复入口本身（Snapshot 序列化往返 + restoreSnapshot）：不走加密层——
-        // 加密层 deriveKey 用 PBKDF2WithHmacSHA256，API 24 上 SecretKeyFactory
-        // 不存在（run 46268006799 实测 NoSuchAlgorithmException），备份导出在
-        // API 24 上已坏（V0.1 遗留缺陷，main 分支同款代码；PIN 已用 Mac 手算
-        // 回退，BackupManager 未补）。加密层问题单列报告，不由本测试覆盖。
+        // 加密层在修复 3 前于 API 24 上已坏（deriveKey 用 PBKDF2WithHmacSHA256，
+        // SecretKeyFactory 不存在）。加密层由 backupExportImportRoundTripOnApi24
+        // 等三项在 API 24 上实测覆盖。
         val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
         val plain = json.encodeToString(BackupManager.Snapshot.serializer(), snap)
         val restored = json.decodeFromString(BackupManager.Snapshot.serializer(), plain)
@@ -372,5 +371,67 @@ class MigrationCleanImageTest {
         assertTrue("源题文件未被动过", File(targetContext().filesDir, rawPath).exists())
         // 注：整包加密损坏（decryptAndVerify）须等修复 3（API 24 的 PBKDF2）
         // 落地后才可在 API 24 上跑通；此处验的是恢复入口的损坏包拒绝。
+    }
+
+    @Test
+    fun backupExportImportRoundTripOnApi24() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        val repo = container().repository
+        assertTrue("应能提交一次复习", repo.submitReview(qid, "APP", ReviewEngine.ReviewResult.SOLO_OK, false, false, "9", null))
+        val snap = repo.buildBackupSnapshot()
+        // API 24 上 SecretKeyFactory "PBKDF2WithHmacSHA256" 不存在，导出与
+        // 解密走的都是 Mac 手算回退（修复 3）；此处即实测该路径。
+        val encrypted = container().backupManager.exportFromSnapshot("correct horse", "math-g5-v1", snap)
+        resetAppState()
+        seedChild()
+        val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val dataJson = container().backupManager.decryptAndVerify("correct horse", encrypted).getOrThrow()
+        val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+        val restored = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
+        repo.restoreSnapshot(restored, targetContext())
+        val q = repo.getQuestion(qid)
+        assertNotNull("API 24 导出/导入后题目应存在", q)
+        assertEquals("M_DEC_DIV_02", q!!.primaryNodeId)
+        assertEquals("恢复后复习历史应保留", 1, repo.getReviewHistory(qid).size)
+        assertTrue("原始图文件应保留", File(targetContext().filesDir, rawPath).exists())
+        assertNull("目标实例的原数据应被替换", repo.getQuestion(otherId))
+    }
+
+    @Test
+    fun backupWrongPasswordDoesNotTouchTarget() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        val encrypted = container().backupManager.exportFromSnapshot(
+            "correct horse", "math-g5-v1", container().repository.buildBackupSnapshot(),
+        )
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        assertTrue("错密码应拒绝解密", container().backupManager.decryptAndVerify("wrong password", encrypted).isFailure)
+        val kept = container().repository.getQuestion(otherId)
+        assertNotNull("错密码不得改动目标数据", kept)
+        assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        assertNull("源题不在目标库里", container().repository.getQuestion(qid))
+        assertTrue("源题文件未被动过", File(targetContext().filesDir, rawPath).exists())
+    }
+
+    @Test
+    fun backupCorruptPackageDoesNotTouchTarget() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        val encrypted = container().backupManager.exportFromSnapshot(
+            "correct horse", "math-g5-v1", container().repository.buildBackupSnapshot(),
+        )
+        val tampered = encrypted.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        assertTrue("损坏包应拒绝解密", container().backupManager.decryptAndVerify("correct horse", tampered).isFailure)
+        val kept = container().repository.getQuestion(otherId)
+        assertNotNull("损坏包不得改动目标数据", kept)
+        assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        assertNull("源题不在目标库里", container().repository.getQuestion(qid))
+        assertTrue("源题文件未被动过", File(targetContext().filesDir, rawPath).exists())
     }
 }
