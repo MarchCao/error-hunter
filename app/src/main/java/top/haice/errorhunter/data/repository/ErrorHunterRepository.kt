@@ -466,15 +466,18 @@ class ErrorHunterRepository(private val db: AppDatabase) {
     // ---------- 备份快照 ----------
     suspend fun buildBackupSnapshot(): BackupManager.Snapshot =
         BackupManager.Snapshot(
-            db.childDao().getAll(),
-            db.questionDao().getAll(),
-            db.questionAttemptDao().getAll(),
-            db.errorSummaryDao().getAll(),
-            db.reviewStateDao().getAll(),
-            db.reviewHistoryDao().getAll(),
-            db.textbookDao().getAll(),
-            db.textbookChapterDao().getAll(),
-            db.textbookMappingDao().getAll(),
+            children = db.childDao().getAll(),
+            questions = db.questionDao().getAll(),
+            attempts = db.questionAttemptDao().getAll(),
+            errorSummaries = db.errorSummaryDao().getAll(),
+            reviewStates = db.reviewStateDao().getAll(),
+            reviewHistory = db.reviewHistoryDao().getAll(),
+            textbooks = db.textbookDao().getAll(),
+            textbookChapters = db.textbookChapterDao().getAll(),
+            textbookMappings = db.textbookMappingDao().getAll(),
+            // 修复 2：快照自带知识节点（恢复时不再依赖目标库残留的知识树）。
+            knowledgeNodes = db.knowledgeNodeDao().getByVersion("math-g5-v1"),
+            treeVersion = "math-g5-v1",
         )
 
     /**
@@ -482,10 +485,38 @@ class ErrorHunterRepository(private val db: AppDatabase) {
      * 修复 1（小g 裁决 7265618875）：导入时来源不明的 cleanImagePath
      * 不可信，置空（只有 images/clean/ 下的路径保留）；原始证据保留在
      * attempt 记录与图片文件里，不删除。
+     *
+     * 修复 2（同裁决）：导入前验证全部知识节点引用；旧格式快照缺知识树
+     * 时按其 treeVersion 从内置资产重建（稳定节点 ID）。未知节点一律
+     * 报错中止——不静默丢题、不改归类。验证发生在任何改动之前，恢复全程
+     * 在同一事务内，失败回滚，目标实例的原库与原文件保留。
      */
-    suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot) {
+    suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot, context: Context) {
+        // 1. 决定恢复后知识树节点集合（只读，不改动数据库）。
+        val nodes = if (snapshot.knowledgeNodes.isNotEmpty()) {
+            snapshot.knowledgeNodes
+        } else {
+            loadBundledTreeNodes(context, snapshot.treeVersion).getOrElse {
+                throw IllegalStateException("无法重建知识树（版本 ${snapshot.treeVersion}）：${it.message}")
+            }
+        }
+        // 2. 导入前验证全部知识节点引用。
+        val nodeIds = nodes.map { it.id }.toSet()
+        val unknownQuestions = snapshot.questions.mapNotNull { it.primaryNodeId }
+            .filter { it !in nodeIds }.distinct()
+        val unknownMappings = snapshot.textbookMappings.mapNotNull { it.knowledgeNodeId }
+            .filter { it !in nodeIds }.distinct()
+        require(unknownQuestions.isEmpty() && unknownMappings.isEmpty()) {
+            buildString {
+                append("备份引用了未知知识节点，恢复已中止，原数据未动。")
+                if (unknownQuestions.isNotEmpty()) append(" 题目：${unknownQuestions.joinToString()}。")
+                if (unknownMappings.isNotEmpty()) append(" 教材映射：${unknownMappings.joinToString()}。")
+            }
+        }
+        // 3. 事务内完整替换。
         db.withTransaction {
             db.clearAllTables()
+            db.knowledgeNodeDao().insertAll(nodes)
             snapshot.children.forEach { db.childDao().insert(it) }
             snapshot.questions.forEach { q ->
                 db.questionDao().insert(
@@ -502,4 +533,29 @@ class ErrorHunterRepository(private val db: AppDatabase) {
             snapshot.textbookMappings.forEach { db.textbookMappingDao().insert(it) }
         }
     }
+
+    /**
+     * 按版本从内置资产加载知识树节点（与 seedKnowledgeTree 同一映射），
+     * 只读、不写库，供旧格式备份恢复时重建知识树。
+     */
+    private fun loadBundledTreeNodes(context: Context, treeVersion: String): Result<List<KnowledgeNodeEntity>> =
+        runCatching {
+            val assetPath = when (treeVersion) {
+                "math-g5-v1" -> "knowledge/math_grade5.json"
+                else -> throw IllegalStateException("无内置知识树资产：$treeVersion")
+            }
+            val text = context.assets.open(assetPath).bufferedReader().readText()
+            val tree = KnowledgeTreeValidator.parse(text)
+            require(tree.version == treeVersion) {
+                "内置知识树版本不符：期望 $treeVersion，实际 ${tree.version}"
+            }
+            val errors = KnowledgeTreeValidator.validate(tree.nodes)
+            require(errors.isEmpty()) { errors.joinToString("; ") { it.message } }
+            tree.nodes.map {
+                KnowledgeNodeEntity(
+                    it.id, it.parentId, "math", 5, tree.curriculumId,
+                    it.term, it.name, it.orderNo, it.isLeaf, tree.version, true,
+                )
+            }
+        }
 }

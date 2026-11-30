@@ -5,8 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,17 +20,20 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import top.haice.errorhunter.domain.ReviewEngine
 import top.haice.errorhunter.platform.BackupManager
 import top.haice.errorhunter.platform.PdfExporter
 import top.haice.errorhunter.platform.PdfQuestionSnapshot
@@ -47,7 +56,9 @@ import java.util.UUID
  * 修复 1（小g 裁决 7265618875）已落地：读侧只认 images/clean/（
  * isVerifiedCleanImagePath），迁移 2→3 与恢复时置空来源不明的旧值。
  * 本文件另加两类合成图的第二类：合法净题图仍显示（学生复习页与学生版
- * PDF）。备份恢复一项仍受外键缺陷影响（修复 2 的范围），修好后才全绿。
+ * PDF）。
+ * 修复 2（同裁决）已落地：快照自带知识节点，旧格式按 treeVersion 从
+ * 内置资产重建，导入前验证全部节点引用，未知节点报错中止且不动目标。
  * 只用合成水印图，不用真实作业照片；不调千问；不碰家庭设备。
  */
 @RunWith(AndroidJUnit4::class)
@@ -254,10 +265,13 @@ class MigrationCleanImageTest {
      * 应继续走到 cleanImagePath 置空的断言。
      */
     @Test
-    fun backupRestoreDoesNotTrustDirtyCleanImagePath() = runBlocking {
+    fun backupRestoreDoesNotTrustDirtyCleanImagePath() {
+        runBlocking {
         val child = container().repository.getFirstChild()!!
         val (qid, rawPath) = seedDirtyQuestion(child.id)
         val repo = container().repository
+        // 先做一次复习，产生一条历史记录（修复 2 要求覆盖历史复习）。
+        assertTrue("应能提交一次复习", repo.submitReview(qid, "APP", ReviewEngine.ReviewResult.SOLO_OK, false, false, "9", null))
         val snap = repo.buildBackupSnapshot()
         // 恢复入口本身（Snapshot 序列化往返 + restoreSnapshot）：不走加密层——
         // 加密层 deriveKey 用 PBKDF2WithHmacSHA256，API 24 上 SecretKeyFactory
@@ -267,17 +281,96 @@ class MigrationCleanImageTest {
         val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
         val plain = json.encodeToString(BackupManager.Snapshot.serializer(), snap)
         val restored = json.decodeFromString(BackupManager.Snapshot.serializer(), plain)
-        repo.restoreSnapshot(restored)
+        repo.restoreSnapshot(restored, targetContext())
         val q = repo.getQuestion(qid)
         assertNotNull("恢复后题目应存在", q)
-        assertNull("恢复后旧 cleanImagePath 不应被信任（期望置空）", q!!.cleanImagePath)
-        // 复习历史保留：reviewState 仍在。
+        assertEquals("恢复后题目归类应不变", "M_DEC_DIV_02", q!!.primaryNodeId)
+        assertNull("恢复后旧 cleanImagePath 不应被信任（期望置空）", q.cleanImagePath)
+        // 复习历史保留：reviewState 与 reviewHistory 仍在。
         assertNotNull("恢复后复习状态应保留", repo.getReviewState(qid))
+        assertEquals("恢复后复习历史应保留", 1, repo.getReviewHistory(qid).size)
         // 家长端原始证据保留：原始文件仍在、attempt 记录仍指向它。
         assertTrue("原始图文件应保留", File(targetContext().filesDir, rawPath).exists())
         assertTrue(
             "attempt 应保留原始图路径",
             repo.getAttempts(qid).any { it.originalImagePathsJson.contains(rawPath) },
         )
+        // 重启后核对：关掉重开，错题本里应看到恢复的题目。
+        // 首页同时有“错题本”快捷卡片（Button）与底部导航（Tab），
+        // onNodeWithText 会命中两个节点；按 Role 只点底部导航的 Tab。
+        launchHome().close()
+        launchHome().use {
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithText("错题本")
+                .filter(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                .onFirst()
+                .performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("计算：3.6 ÷ 0.4", substring = true).assertIsDisplayed()
+        }
+    }
+    }
+
+    @Test
+    fun restoreOldFormatSnapshotReseedsTree() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, _) = seedDirtyQuestion(child.id)
+        // 旧格式备份：快照不含知识节点（解码默认值），只带 treeVersion。
+        val oldFormatSnap = container().repository.buildBackupSnapshot()
+            .copy(knowledgeNodes = emptyList(), treeVersion = "math-g5-v1")
+        resetAppState()
+        container().repository.restoreSnapshot(oldFormatSnap, targetContext())
+        val q = container().repository.getQuestion(qid)
+        assertNotNull("旧格式备份的已确认题应被恢复", q)
+        assertEquals("旧格式恢复不得改归类", "M_DEC_DIV_02", q!!.primaryNodeId)
+        assertNotNull("知识树应按 treeVersion 从内置资产重建", container().repository.getNode("M_DEC_DIV_02"))
+        assertTrue("重建的知识树应含叶节点", container().repository.getLeafNodes("math-g5-v1").isNotEmpty())
+    }
+
+    @Test
+    fun restoreRejectsUnknownNodeWithoutTouchingTarget() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        val snap = container().repository.buildBackupSnapshot()
+        resetAppState()
+        seedChild()
+        val targetChild = container().repository.getFirstChild()!!
+        val (otherId, otherRawPath) = seedDirtyQuestion(targetChild.id)
+        val badSnap = snap.copy(
+            questions = snap.questions.map { it.copy(primaryNodeId = "M_UNKNOWN_99") },
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { container().repository.restoreSnapshot(badSnap, targetContext()) }
+        }
+        // 恢复失败必须保留目标实例的原库与原文件。
+        val kept = container().repository.getQuestion(otherId)
+        assertNotNull("目标实例的原题应保留", kept)
+        assertEquals("计算：3.6 ÷ 0.4（迁移水印题）", kept!!.stemText)
+        assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        assertNull("未知节点的题目不得被静默丢题后又以别的方式入库", container().repository.getQuestion(qid))
+        assertTrue("源题文件未被动过", File(targetContext().filesDir, rawPath).exists())
+    }
+
+    @Test
+    fun restoreRejectsCorruptSnapshotWithoutTouchingTarget() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, rawPath) = seedDirtyQuestion(child.id)
+        resetAppState()
+        seedChild()
+        val targetChild = container().repository.getFirstChild()!!
+        val (otherId, otherRawPath) = seedDirtyQuestion(targetChild.id)
+        // 损坏包（截断的快照 JSON）：入口解码即失败，绝不进入 restoreSnapshot。
+        val corruptJson = """{"children": [{"id": "child-1"""
+        val json = Json { ignoreUnknownKeys = true }
+        assertThrows(SerializationException::class.java) {
+            json.decodeFromString(BackupManager.Snapshot.serializer(), corruptJson)
+        }
+        val kept = container().repository.getQuestion(otherId)
+        assertNotNull("损坏包不得改动目标数据", kept)
+        assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        assertNull("源题不在目标库里", container().repository.getQuestion(qid))
+        assertTrue("源题文件未被动过", File(targetContext().filesDir, rawPath).exists())
+        // 注：整包加密损坏（decryptAndVerify）须等修复 3（API 24 的 PBKDF2）
+        // 落地后才可在 API 24 上跑通；此处验的是恢复入口的损坏包拒绝。
     }
 }

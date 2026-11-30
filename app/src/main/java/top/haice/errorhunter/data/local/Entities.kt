@@ -27,6 +27,7 @@ data class ChildEntity(
     )],
     indices = [Index("parentId")],
 )
+@Serializable
 data class KnowledgeNodeEntity(
     @PrimaryKey val id: String,
     val parentId: String?,

@@ -327,7 +327,7 @@ fun SettingsScreen(navController: NavController) {
                         val result = container.backupManager.decryptAndVerify(restorePassword, bytes)
                         result.onSuccess { dataJson ->
                             val snap = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
-                            repo.restoreSnapshot(snap)
+                            repo.restoreSnapshot(snap, container.appContext)
                             status = "恢复完成：已完整替换本地数据。"
                             pendingRestore = null
                         }.onFailure { status = "恢复失败：${it.message}。原数据未动。" }

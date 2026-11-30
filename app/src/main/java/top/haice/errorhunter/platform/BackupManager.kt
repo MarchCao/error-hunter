@@ -48,6 +48,13 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         val textbooks: List<top.haice.errorhunter.data.local.TextbookEntity> = emptyList(),
         val textbookChapters: List<top.haice.errorhunter.data.local.TextbookChapterEntity> = emptyList(),
         val textbookMappings: List<top.haice.errorhunter.data.local.TextbookMappingEntity> = emptyList(),
+        /**
+         * 修复 2（小g 裁决 7265618875）：快照自带知识节点。旧格式备份没有这
+         * 两个字段（解码时取默认值：节点为空、版本 math-g5-v1），恢复时按
+         * treeVersion 从内置资产重建知识树，再验证引用。
+         */
+        val knowledgeNodes: List<top.haice.errorhunter.data.local.KnowledgeNodeEntity> = emptyList(),
+        val treeVersion: String = "math-g5-v1",
     )
 
     fun exportFromSnapshot(password: String, treeVersion: String, snapshot: Snapshot): ByteArray {
