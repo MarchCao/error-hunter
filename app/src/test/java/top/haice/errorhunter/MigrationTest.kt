@@ -1,6 +1,7 @@
 package top.haice.errorhunter
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.haice.errorhunter.data.local.Migrations
@@ -83,9 +84,9 @@ class MigrationTest {
         // cleanImagePath = imagePaths.firstOrNull()）；MIGRATION_1_2 未清理该字段，
         // 迁移后脏值原样保留。学生端（复习页、学生版 PDF）按 cleanImagePath 显示
         // 图片，会看到原始作答图；备份恢复（restoreSnapshot 直接 insert）同理。
-        // 期望（修复时改为断言 IS NULL）：迁移应将非 images/clean/ 路径置空，
-        // 原始证据保留在 question_attempt.originalImagePathsJson 里。
-        // 本测试只记录现状、不钉期望，修复落地时改断言；不破坏 PR 门。
+        // 修复在 MIGRATION_2_3（小g 裁决 7265618875，第 1 项）：2→3 把非
+        // images/clean/ 路径置空，原始证据保留在 question_attempt 里。
+        // 本测试只记录 1→2 的现状，不钉期望，修复落地时改断言；不破坏 PR 门。
         DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
             conn.createStatement().use { st ->
                 st.execute("PRAGMA foreign_keys=ON")
@@ -99,6 +100,39 @@ class MigrationTest {
                 st.executeQuery("SELECT cleanImagePath FROM `question` WHERE id='q-dirty'").use { rs ->
                     assertTrue(rs.next())
                     assertEquals("images/original/answer.jpg", rs.getString(1))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun migrate_2_3_clearsUntrustedCleanImagePath() {
+        // 修复 1（小g 裁决 7265618875）：迁移 2→3 把来源不明的 cleanImagePath
+        // 置空；只有 images/clean/ 下的路径保留。原始证据保留在 attempt 里。
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { conn ->
+            conn.createStatement().use { st ->
+                st.execute("PRAGMA foreign_keys=ON")
+                v1Ddl.forEach { st.execute(it) }
+                Migrations.STATEMENTS_1_2.forEach { st.execute(it) }
+                // v2 的 question 表：v1 的 19 列 + 末尾 source 列。
+                st.execute(
+                    "INSERT INTO `question` VALUES ('q-dirty2','child-1',1,'math',5,'PEP_PROVISIONAL'," +
+                        "NULL,'计算：3.6 ÷ 0.4','NUMERIC','9','[]',0,'images/original/answer.jpg'," +
+                        "'hash1','CONFIRMED',1000,1000,1,NULL,'manual')",
+                )
+                st.execute(
+                    "INSERT INTO `question` VALUES ('q-clean2','child-1',2,'math',5,'PEP_PROVISIONAL'," +
+                        "NULL,'计算：2.5 × 4','NUMERIC','10','[]',0,'images/clean/test-2.jpg'," +
+                        "'hash2','CONFIRMED',1000,1000,1,NULL,'manual')",
+                )
+                Migrations.STATEMENTS_2_3.forEach { st.execute(it) }
+                st.executeQuery("SELECT cleanImagePath FROM `question` WHERE id='q-dirty2'").use { rs ->
+                    assertTrue(rs.next())
+                    assertNull(rs.getString(1))
+                }
+                st.executeQuery("SELECT cleanImagePath FROM `question` WHERE id='q-clean2'").use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("images/clean/test-2.jpg", rs.getString(1))
                 }
             }
         }

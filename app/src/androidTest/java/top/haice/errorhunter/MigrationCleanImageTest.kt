@@ -43,6 +43,11 @@ import java.util.UUID
  * 学生端及学生版 PDF 不展示旧作答图；旧字段不能默认信任，只有确认为
  * 干净题图的文件才能进入学生侧。修复落地前三项失败即为缺陷实证，
  * 修复后应全过。
+ *
+ * 修复 1（小g 裁决 7265618875）已落地：读侧只认 images/clean/（
+ * isVerifiedCleanImagePath），迁移 2→3 与恢复时置空来源不明的旧值。
+ * 本文件另加两类合成图的第二类：合法净题图仍显示（学生复习页与学生版
+ * PDF）。备份恢复一项仍受外键缺陷影响（修复 2 的范围），修好后才全绿。
  * 只用合成水印图，不用真实作业照片；不调千问；不碰家庭设备。
  */
 @RunWith(AndroidJUnit4::class)
@@ -102,6 +107,31 @@ class MigrationCleanImageTest {
         draft.id to rawPath
     }
 
+    /**
+     * 按 V0.2 正常流程建一题带合法净题图的已确认错题：原始作答图存
+     * images/original/，再经 FileStore.saveCleanImage() 另存一份干净题图
+     * 到 images/clean/（唯一可信来源），cleanImagePath 指干净图。
+     * 返回（题目 ID，干净图相对路径）。
+     */
+    private fun seedCleanQuestion(childId: String): Pair<String, String> = runBlocking {
+        val repo = container().repository
+        val rawPath = container().fileStore
+            .processBytes(jpegBytes("3.6 ÷ 0.4 = ?"), "orig-clean-${UUID.randomUUID()}.jpg").relativePath
+        val cleanPath = container().fileStore
+            .saveCleanImage(rawPath, "clean-mig-${UUID.randomUUID()}.jpg").relativePath
+        val draft = repo.createDraft(
+            childId, "", "UNKNOWN", null, null,
+            listOf(rawPath), listOf("hash-clean"), "0.9", "3.6 ÷ 4 = 0.9", "manual",
+        )
+        repo.confirmQuestion(
+            draft.id, "计算：3.6 ÷ 0.4（迁移净题图）", "NUMERIC", "9",
+            listOf("被除数和除数同时乘10", "36 ÷ 4 = 9"),
+            "M_DEC_DIV_02", mockAnalysis(), cleanPath,
+        )
+        makeDueToday(draft.id)
+        draft.id to cleanPath
+    }
+
     private fun enterStudentMode() {
         composeRule.onNodeWithText("进入学生模式").performScrollTo().performClick()
     }
@@ -143,6 +173,47 @@ class MigrationCleanImageTest {
                 attempts.any { it.originalImagePathsJson.contains(rawPath) },
             )
         }
+    }
+
+    @Test
+    fun studentReviewShowsVerifiedCleanImage() {
+        val child = runBlocking { container().repository.getFirstChild()!! }
+        seedCleanQuestion(child.id)
+        launchHome().use {
+            enterStudentMode()
+            composeRule.waitForIdle()
+            waitForNode("计算：3.6 ÷ 0.4（迁移净题图）")
+            composeRule.onNodeWithText("计算：3.6 ÷ 0.4（迁移净题图）", substring = true)
+                .assertIsDisplayed().performClick()
+            composeRule.waitForIdle()
+            // 合法净题图仍显示（第二类合成图证明）。
+            composeRule.onNodeWithContentDescription("题图").assertExists()
+            composeRule.onNodeWithText("计算：3.6 ÷ 0.4", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun studentPdfEmbedsVerifiedCleanImage() = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, cleanPath) = seedCleanQuestion(child.id)
+        val q = container().repository.getQuestion(qid)!!
+        val snap = PdfQuestionSnapshot(
+            displayNo = q.displayNo,
+            stemText = q.stemText,
+            correctAnswer = q.correctAnswer,
+            solutionSteps = listOf("被除数和除数同时乘10", "36 ÷ 4 = 9"),
+            errorType = "RULE",
+            observedError = "只移动了除数的小数点",
+            correctAction = "两个数同时扩大10倍，再计算",
+            nodeName = "除数是小数的小数除法",
+            cleanImagePath = cleanPath,
+        )
+        val exporter = PdfExporter(targetContext())
+        val student = exporter.export("MIG-QA-02", PdfExporter.Edition.STUDENT, listOf(snap))
+        assertTrue("学生版 PDF 应生成", student.exists() && student.length() > 0)
+        val bytes = student.readBytes().toString(Charsets.ISO_8859_1)
+        val imageCount = "/Subtype /Image".toRegex().findAll(bytes).count()
+        assertEquals("学生版 PDF 应嵌入合法净题图", 1, imageCount)
     }
 
     @Test

@@ -29,4 +29,21 @@ object Migrations {
             for (sql in STATEMENTS_1_2) db.execSQL(sql)
         }
     }
+
+    /**
+     * V0.2 修复 1（小g 裁决 7265618875）：学生端原图隔离——历史字段有值
+     * 不等于可信。迁移时把来源不明的 cleanImagePath 置空（只有
+     * images/clean/ 下的路径才是来源已确认的净题图）；原始证据保留在
+     * question_attempt.originalImagePathsJson 与图片文件里，不删除。
+     * [STATEMENTS_2_3] 与迁移 SQL 同源：[MigrationTest] 直接执行同一组语句做验证。
+     */
+    val STATEMENTS_2_3: List<String> = listOf(
+        "UPDATE `question` SET `cleanImagePath` = NULL WHERE `cleanImagePath` IS NOT NULL AND `cleanImagePath` NOT LIKE 'images/clean/%'",
+    )
+
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            for (sql in STATEMENTS_2_3) db.execSQL(sql)
+        }
+    }
 }

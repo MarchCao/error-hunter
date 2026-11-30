@@ -20,6 +20,22 @@ import java.io.FileOutputStream
  * 原始图（含作答/批注）只存 `images/original/`，干净题图只存 `images/clean/`；
  * 学生版 PDF、复习页、学生模式只读 `images/clean/`（经 cleanImagePath），永不读原始图。
  */
+/**
+ * 干净题图相对路径前缀：只有经 FileStore.saveCleanImage() 保存到
+ * images/clean/ 的路径才是来源已确认的净题图。
+ * V0.1 没有干净题图概念——其图片全在 images/ 根目录或 images/original/，
+ * 一律视为来源不明的旧值。
+ */
+const val CLEAN_IMAGE_PATH_PREFIX = "images/clean/"
+
+/**
+ * 历史字段有值不等于可信：只有 images/clean/ 下的路径才是来源已确认的
+ * 净题图。迁移与导入遇到来源不明的旧值时，调用方须不向学生展示
+ * （小g 裁决 7265618875，第 1 项）。
+ */
+fun isVerifiedCleanImagePath(relativePath: String?): Boolean =
+    relativePath != null && relativePath.startsWith(CLEAN_IMAGE_PATH_PREFIX)
+
 class FileStore(private val context: Context) {
     private val imagesDir: File get() = File(context.filesDir, "images").also { it.mkdirs() }
     private val originalDir: File get() = File(imagesDir, "original").also { it.mkdirs() }

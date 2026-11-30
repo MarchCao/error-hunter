@@ -28,6 +28,7 @@ import top.haice.errorhunter.data.local.ErrorSummaryEntity
 import top.haice.errorhunter.data.local.QuestionEntity
 import top.haice.errorhunter.data.local.ReviewStateEntity
 import top.haice.errorhunter.domain.ReviewEngine
+import top.haice.errorhunter.platform.isVerifiedCleanImagePath
 import top.haice.errorhunter.ui.EhCard
 import top.haice.errorhunter.ui.EhErrorState
 import top.haice.errorhunter.ui.EhLoadingState
@@ -90,7 +91,9 @@ fun ReviewScreen(navController: NavController, questionId: String) {
         ScreenTitle("第 ${q.displayNo} 题")
         EhCard {
             Text(q.stemText, style = MaterialTheme.typography.bodyLarge)
-            q.cleanImagePath?.let { rel ->
+            // 学生复习页只读来源已确认的净题图（小g 裁决 7265618875）：
+            // 历史 cleanImagePath 有值不等于可信，来源不明的旧值不展示。
+            q.cleanImagePath?.takeIf { isVerifiedCleanImagePath(it) }?.let { rel ->
                 Spacer(Modifier.height(8.dp))
                 container.fileStore.resolve(rel).toImageBitmap()?.let { bmp ->
                     Image(bmp, contentDescription = "题图", modifier = Modifier.fillMaxWidth())

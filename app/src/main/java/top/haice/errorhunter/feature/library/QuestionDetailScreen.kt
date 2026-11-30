@@ -34,6 +34,7 @@ import top.haice.errorhunter.data.local.ReviewHistoryEntity
 import top.haice.errorhunter.data.local.ReviewStateEntity
 import top.haice.errorhunter.domain.ReviewEngine
 import top.haice.errorhunter.domain.textbook.TextbookJump
+import top.haice.errorhunter.platform.isVerifiedCleanImagePath
 import top.haice.errorhunter.ui.EhCard
 import top.haice.errorhunter.ui.EhErrorState
 import top.haice.errorhunter.ui.EhLoadingState
@@ -106,7 +107,10 @@ fun QuestionDetailScreen(navController: NavController, questionId: String) {
                 Spacer(Modifier.height(4.dp))
                 Text("知识点：$it", style = MaterialTheme.typography.bodyMedium, color = EhColors.TextSecondary)
             }
-            q.cleanImagePath?.let { rel ->
+            // “题面”只展示来源已确认的净题图（小g 裁决 7265618875）：历史字段
+            // 有值不等于可信，来源不明的旧值不在此以“干净题图”名义展示；
+            // 家长端原始证据在下方“原始作答”区（attempt 记录）仍可见。
+            q.cleanImagePath?.takeIf { isVerifiedCleanImagePath(it) }?.let { rel ->
                 Spacer(Modifier.height(8.dp))
                 container.fileStore.resolve(rel).toImageBitmap()?.let { bmp ->
                     Image(bmp, contentDescription = "干净题图", modifier = Modifier.fillMaxWidth())

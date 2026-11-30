@@ -20,6 +20,7 @@ import top.haice.errorhunter.domain.Hashing
 import top.haice.errorhunter.domain.KnowledgeTreeValidator
 import top.haice.errorhunter.domain.ReviewEngine
 import top.haice.errorhunter.platform.BackupManager
+import top.haice.errorhunter.platform.isVerifiedCleanImagePath
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -476,12 +477,22 @@ class ErrorHunterRepository(private val db: AppDatabase) {
             db.textbookMappingDao().getAll(),
         )
 
-    /** 恢复：先核验（调用方完成），确认后完整替换本地数据；失败保留原库。 */
+    /**
+     * 恢复：先核验（调用方完成），确认后完整替换本地数据；失败保留原库。
+     * 修复 1（小g 裁决 7265618875）：导入时来源不明的 cleanImagePath
+     * 不可信，置空（只有 images/clean/ 下的路径保留）；原始证据保留在
+     * attempt 记录与图片文件里，不删除。
+     */
     suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot) {
         db.withTransaction {
             db.clearAllTables()
             snapshot.children.forEach { db.childDao().insert(it) }
-            snapshot.questions.forEach { db.questionDao().insert(it) }
+            snapshot.questions.forEach { q ->
+                db.questionDao().insert(
+                    if (isVerifiedCleanImagePath(q.cleanImagePath)) q
+                    else q.copy(cleanImagePath = null),
+                )
+            }
             snapshot.attempts.forEach { db.questionAttemptDao().insert(it) }
             snapshot.errorSummaries.forEach { db.errorSummaryDao().insert(it) }
             snapshot.reviewStates.forEach { db.reviewStateDao().insert(it) }
