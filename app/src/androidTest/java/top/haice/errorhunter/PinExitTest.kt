@@ -48,10 +48,10 @@ class PinExitTest {
             composeRule.waitForIdle()
         }
 
-    private fun waitForNode(text: String) {
+    private fun waitForNode(text: String, substring: Boolean = true) {
         composeRule.waitUntil(10_000) {
             try {
-                composeRule.onNodeWithText(text, substring = true).assertExists()
+                composeRule.onNodeWithText(text, substring = substring).assertExists()
                 true
             } catch (e: AssertionError) {
                 false
@@ -60,7 +60,11 @@ class PinExitTest {
     }
 
     private fun enterStudentMode() {
-        waitForNode("进入学生模式")
+        // 注意：“进入学生模式”子串命中两个节点（按钮本身 + 下方提示文案
+        // “提示：家长进入学生模式无需 PIN……”），substring 匹配必抛
+        // 多命中 AssertionError，waitForNode 会当成“没出现”一直等到超时
+        // （run 46565604227：5 项全挂在这一行）。按钮文本是精确的，须精确匹配。
+        waitForNode("进入学生模式", substring = false)
         composeRule.onNodeWithText("进入学生模式").performScrollTo().performClick()
         waitForNode("退出学生模式")
     }
@@ -107,7 +111,9 @@ class PinExitTest {
         enterStudentMode()
         assertInStudentMode()
         composeRule.onNodeWithText("退出学生模式", substring = true).performScrollTo().performClick()
-        waitForNode("家长验证")
+        // 同上：“家长验证”子串还命中弹窗后面的退出按钮
+        // （“退出学生模式（家长验证，……”），须精确匹配弹窗标题。
+        waitForNode("家长验证", substring = false)
         // 错 PIN：报错、留在学生模式。
         typePinAndConfirm("0000")
         waitForNode("PIN 错误")
@@ -126,7 +132,7 @@ class PinExitTest {
         enterStudentMode()
         assertInStudentMode()
         composeRule.onNodeWithText("退出学生模式", substring = true).performScrollTo().performClick()
-        waitForNode("家长验证")
+        waitForNode("家长验证", substring = false)
         composeRule.onNodeWithText("取消").performClick()
         assertInStudentMode()
     }
@@ -139,7 +145,7 @@ class PinExitTest {
         assertInStudentMode()
         pressBack()
         // 返回键不直接回家长首页：应弹出家长验证。
-        waitForNode("家长验证")
+        waitForNode("家长验证", substring = false)
         composeRule.onNodeWithText("取消").performClick()
         assertInStudentMode()
     }
