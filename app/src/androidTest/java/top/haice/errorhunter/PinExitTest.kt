@@ -82,7 +82,9 @@ class PinExitTest {
         composeRule.onAllNodesWithText("首页")
             .filter(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             .assertCountEquals(1)
-        composeRule.onNodeWithText("进入学生模式").assertIsDisplayed()
+        // 注意：按钮在折叠线以下（A03 已证：y=660~700，视口高 640），
+        // 不滚到可见就 assertIsDisplayed 必失败——节点存在，只是不显示。
+        composeRule.onNodeWithText("进入学生模式").performScrollTo().assertIsDisplayed()
     }
 
     private fun enablePin(pin: String = "1234") {
