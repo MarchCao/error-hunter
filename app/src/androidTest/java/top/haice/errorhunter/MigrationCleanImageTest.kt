@@ -493,6 +493,11 @@ class MigrationCleanImageTest {
         composeRule.onNodeWithText("确认恢复（替换本地数据）").assertDoesNotExist()
     }
 
+    /** 在目标实例种子一题已确认错题（供恢复后核对目标原数据是否保留/被替换）。 */
+    private fun seedTargetQuestion(): Pair<String, String> = runBlocking {
+        seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+    }
+
     /** 种子一题已确认错题 + 一次复习，导出加密备份，返回（备份字节，源题 ID）。 */
     private fun exportSeededBackup(): Pair<ByteArray, String> = runBlocking {
         val child = container().repository.getFirstChild()!!

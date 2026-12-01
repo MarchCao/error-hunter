@@ -4,7 +4,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -114,7 +113,8 @@ class PinExitTest {
         waitForNode("PIN 错误")
         assertInStudentMode()
         // 对 PIN：退出、底部导航恢复。
-        composeRule.onNodeWithText("家长 PIN").performTextClearance().performTextInput("1234")
+        composeRule.onNodeWithText("家长 PIN").performTextClearance()
+        composeRule.onNodeWithText("家长 PIN").performTextInput("1234")
         composeRule.onNodeWithText("确认").performClick()
         assertOnParentHome()
     }
