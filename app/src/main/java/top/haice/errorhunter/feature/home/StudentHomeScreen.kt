@@ -1,5 +1,6 @@
 package top.haice.errorhunter.feature.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,9 @@ import top.haice.errorhunter.ui.theme.EhColors
 /** V0.2 学生首页：今日最多 3 道；先只显示干净题面；无题显示空状态。 */
 @Composable
 fun StudentHomeScreen(navController: NavController, onExitStudentMode: () -> Unit) {
+    // 返回键不直接回家长首页：走同一退出路径（PIN 开启时弹验证，错 PIN/
+    // 取消都留在学生模式）。只在学生首页生效，学生复习页内返回仍正常。
+    BackHandler { onExitStudentMode() }
     val container = LocalContainer.current
     val repo = container.repository
     var queue by remember { mutableStateOf<List<QuestionEntity>>(emptyList()) }

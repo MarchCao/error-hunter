@@ -91,6 +91,16 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> {
                             val navController = rememberNavController()
+                            // 退出学生模式的唯一状态转换（小g Review 7271709502，第 3 项）：
+                            // 有 PIN 与无 PIN 走同一条路——清学生模式、解锁家长、
+                            // 回家长首页并清掉学生页栈。两条退出路径都调它，不各自拼。
+                            val exitStudentMode: () -> Unit = {
+                                studentMode = false
+                                parentUnlocked = true
+                                navController.navigate(Routes.PARENT_HOME) {
+                                    popUpTo(Routes.STUDENT_HOME) { inclusive = true }
+                                }
+                            }
                             val start = if (b is Boot.NeedsOnboarding) Routes.ONBOARDING else Routes.PARENT_HOME
                             Scaffold(
                                 bottomBar = {
@@ -150,11 +160,8 @@ class MainActivity : ComponentActivity() {
                                         StudentHomeScreen(
                                             navController = navController,
                                             onExitStudentMode = {
-                                                // V0.2：PIN 未开启时直接返回家长首页。
                                                 if (container.pinStore.isPinRequired()) showPinDialog = true
-                                                else navController.navigate(Routes.PARENT_HOME) {
-                                                    popUpTo(Routes.STUDENT_HOME) { inclusive = true }
-                                                }
+                                                else exitStudentMode()
                                             },
                                         )
                                     }
@@ -205,12 +212,7 @@ class MainActivity : ComponentActivity() {
                                     onUnlocked = {
                                         showPinDialog = false
                                         parentUnlocked = true
-                                        if (studentMode) {
-                                            studentMode = false
-                                            navController.navigate(Routes.PARENT_HOME) {
-                                                popUpTo(Routes.STUDENT_HOME) { inclusive = true }
-                                            }
-                                        }
+                                        if (studentMode) exitStudentMode()
                                     },
                                 )
                             }
