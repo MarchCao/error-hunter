@@ -475,12 +475,13 @@ class MigrationCleanImageTest {
             .respondWith(ActivityResult(Activity.RESULT_OK, Intent().setData(uri)))
     }
 
-    private fun openSettings() {
-        launchHome()
+    private fun openSettings(): ActivityScenario<MainActivity> {
+        val scenario = launchHome()
         composeRule.onAllNodesWithText("我的")
             .filter(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             .onFirst().performClick()
         waitForNode("备份 / 恢复")
+        return scenario
     }
 
     private fun typeRestorePassword(password: String) {
@@ -493,6 +494,18 @@ class MigrationCleanImageTest {
 
     private fun assertNoConfirmButton() {
         composeRule.onNodeWithText("确认恢复（替换本地数据）").assertDoesNotExist()
+    }
+
+    /**
+     * 目标原题与附件保留：题行在、源题不在、初始复习记录在、原文件在。
+     * 拒绝/取消的同一会话内断言与重启后断言共用。
+     */
+    private fun assertTargetKept(questionId: String, sourceQid: String, rawPath: String) = runBlocking {
+        val repo = container().repository
+        assertNotNull("目标原题应在", repo.getQuestion(questionId))
+        assertNull("源题不在目标库里", repo.getQuestion(sourceQid))
+        assertNotNull("目标原题的初始复习记录应在", repo.getReviewState(questionId))
+        assertTrue("目标原文件应保留", File(targetContext().filesDir, rawPath).exists())
     }
 
     /** 在目标实例种子一题已确认错题（供恢复后核对目标原数据是否保留/被替换）。 */
@@ -560,6 +573,64 @@ class MigrationCleanImageTest {
                 assertNull("源题不在目标库里", container().repository.getQuestion(sourceQid))
             }
             assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        } finally {
+            Intents.release()
+        }
+    }
+
+    /**
+     * 拒绝后重启保留（小g 7299092282）：错密码拒绝后，不清数据关闭重开，
+     * 原题与附件仍在。同一会话内断言不能代替重启核对，单独立项。
+     */
+    @Test
+    fun restoreEntryWrongPasswordPreservesTargetAfterRestart() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedTargetQuestion()
+        val uri = writeBackupFile(encrypted, "restore-wrongpw-restart.ehb")
+        try {
+            stubPicker(uri)
+            val scenario = openSettings()
+            typeRestorePassword("wrong password")
+            tapPickBackup()
+            waitForNodeLong("预检失败")
+            assertNoConfirmButton()
+            assertTargetKept(otherId, sourceQid, otherRawPath)
+            // 不清数据关闭重开，再核对一次。
+            scenario.close()
+            launchHome()
+            assertTargetKept(otherId, sourceQid, otherRawPath)
+        } finally {
+            Intents.release()
+        }
+    }
+
+    /**
+     * 取消后重启保留（小g 7299092282）：确认前取消后，不清数据关闭重开，
+     * 原题与附件仍在。
+     */
+    @Test
+    fun restoreEntryCancelPreservesTargetAfterRestart() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedTargetQuestion()
+        val uri = writeBackupFile(encrypted, "restore-cancel-restart.ehb")
+        try {
+            stubPicker(uri)
+            val scenario = openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            composeRule.onNodeWithText("取消").performScrollTo().performClick()
+            assertNoConfirmButton()
+            composeRule.onNodeWithText("已取消恢复", substring = true).assertIsDisplayed()
+            assertTargetKept(otherId, sourceQid, otherRawPath)
+            // 不清数据关闭重开，再核对一次。
+            scenario.close()
+            launchHome()
+            assertTargetKept(otherId, sourceQid, otherRawPath)
         } finally {
             Intents.release()
         }
