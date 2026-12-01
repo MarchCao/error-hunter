@@ -452,7 +452,9 @@ class MigrationCleanImageTest {
     private fun waitForNodeLong(text: String, timeoutMs: Long = 180_000) {
         composeRule.waitUntil(timeoutMs) {
             try {
-                composeRule.onNodeWithText(text).assertExists()
+                // 注意：等的是状态文本的子串（如“预检失败”、“恢复完成”），
+                // 实际节点文本更长，必须 substring=true；精确匹配会一直等到超时。
+                composeRule.onNodeWithText(text, substring = true).assertExists()
                 true
             } catch (e: AssertionError) {
                 false
@@ -680,7 +682,7 @@ class MigrationCleanImageTest {
             waitForNodeLong("确认恢复（替换本地数据）")
             composeRule.onNodeWithText("取消").performScrollTo().performClick()
             assertNoConfirmButton()
-            composeRule.onNodeWithText("已取消恢复").assertIsDisplayed()
+            composeRule.onNodeWithText("已取消恢复", substring = true).assertIsDisplayed()
         } finally {
             Intents.release()
         }
