@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -394,7 +393,7 @@ class MigrationCleanImageTest {
         val encrypted = container().backupManager.exportFromSnapshot("correct horse", "math-g5-v1", snap)
         resetAppState()
         seedChild()
-        val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, _) = seedTargetQuestion()
         val dataJson = container().backupManager.decryptAndVerify("correct horse", encrypted).getOrThrow().dataJson
         val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
         val restored = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
@@ -416,7 +415,7 @@ class MigrationCleanImageTest {
         )
         resetAppState()
         seedChild()
-        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, otherRawPath) = seedTargetQuestion()
         assertTrue("错密码应拒绝解密", container().backupManager.decryptAndVerify("wrong password", encrypted).isFailure)
         val kept = container().repository.getQuestion(otherId)
         assertNotNull("错密码不得改动目标数据", kept)
@@ -435,7 +434,7 @@ class MigrationCleanImageTest {
         val tampered = encrypted.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
         resetAppState()
         seedChild()
-        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, otherRawPath) = seedTargetQuestion()
         assertTrue("损坏包应拒绝解密", container().backupManager.decryptAndVerify("correct horse", tampered).isFailure)
         val kept = container().repository.getQuestion(otherId)
         assertNotNull("损坏包不得改动目标数据", kept)
@@ -512,7 +511,7 @@ class MigrationCleanImageTest {
         val (encrypted, sourceQid) = exportSeededBackup()
         resetAppState()
         seedChild()
-        val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, _) = seedTargetQuestion()
         val uri = writeBackupFile(encrypted, "restore-ok.ehb")
         try {
             stubPicker(uri)
@@ -539,7 +538,7 @@ class MigrationCleanImageTest {
         val (encrypted, sourceQid) = exportSeededBackup()
         resetAppState()
         seedChild()
-        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, otherRawPath) = seedTargetQuestion()
         val uri = writeBackupFile(encrypted, "restore-wrongpw.ehb")
         try {
             stubPicker(uri)
@@ -565,7 +564,7 @@ class MigrationCleanImageTest {
         val tampered = encrypted.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
         resetAppState()
         seedChild()
-        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, otherRawPath) = seedTargetQuestion()
         val uri = writeBackupFile(tampered, "restore-corrupt.ehb")
         try {
             stubPicker(uri)
@@ -595,7 +594,7 @@ class MigrationCleanImageTest {
         }
         resetAppState()
         seedChild()
-        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, otherRawPath) = seedTargetQuestion()
         val uri = writeBackupFile(encrypted, "restore-badtree.ehb")
         try {
             stubPicker(uri)
@@ -627,7 +626,7 @@ class MigrationCleanImageTest {
         }
         resetAppState()
         seedChild()
-        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, otherRawPath) = seedTargetQuestion()
         val uri = writeBackupFile(encrypted, "restore-badnode.ehb")
         try {
             stubPicker(uri)
@@ -656,8 +655,8 @@ class MigrationCleanImageTest {
             typeRestorePassword("correct horse")
             tapPickBackup()
             waitForNodeLong("确认恢复（替换本地数据）")
-            composeRule.onNodeWithText("备份密码（恢复时输入）").performScrollTo()
-                .performTextClearance().performTextInput("different password")
+            composeRule.onNodeWithText("备份密码（恢复时输入）").performScrollTo().performTextClearance()
+            composeRule.onNodeWithText("备份密码（恢复时输入）").performTextInput("different password")
             assertNoConfirmButton()
         } finally {
             Intents.release()
@@ -688,7 +687,7 @@ class MigrationCleanImageTest {
         val tampered = encrypted.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
         resetAppState()
         seedChild()
-        val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val (otherId, _) = seedTargetQuestion()
         val goodUri = writeBackupFile(encrypted, "restore-change-good.ehb")
         val badUri = writeBackupFile(tampered, "restore-change-bad.ehb")
         try {
