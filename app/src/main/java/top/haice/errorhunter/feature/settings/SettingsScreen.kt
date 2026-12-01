@@ -33,11 +33,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
 import top.haice.errorhunter.ai.AiConnectionResult
+import top.haice.errorhunter.data.repository.ErrorHunterRepository
 import top.haice.errorhunter.platform.AiSettingsStore
-import top.haice.errorhunter.platform.BackupManager
 import top.haice.errorhunter.ui.EhCard
 import top.haice.errorhunter.ui.EhPagePadding
 import top.haice.errorhunter.ui.EhSectionTitle
@@ -68,10 +69,10 @@ fun SettingsScreen(navController: NavController) {
     var health by remember { mutableStateOf<AiConnectionResult?>(null) }
     var checking by remember { mutableStateOf(false) }
     var pendingBackup by remember { mutableStateOf<ByteArray?>(null) }
-    var pendingRestore by remember { mutableStateOf<ByteArray?>(null) }
+    var restoreCandidate by remember { mutableStateOf<ErrorHunterRepository.RestorePrecheck?>(null) }
+    var restoring by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showClearMock by remember { mutableStateOf(false) }
-    val json = Json { ignoreUnknownKeys = true }
 
     suspend fun refreshMockCount() {
         val child = repo.getFirstChild()
@@ -89,7 +90,10 @@ fun SettingsScreen(navController: NavController) {
         if (uri != null && bytes != null) {
             scope.launch {
                 runCatching {
-                    container.appContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    // 文件写出在 IO 线程做。
+                    withContext(Dispatchers.IO) {
+                        container.appContext.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    }
                 }.onSuccess { status = "备份已保存（AES-256-GCM 加密，不含 PIN 与代理令牌）。" }
                     .onFailure { status = "备份保存失败：${it.message}" }
             }
@@ -99,14 +103,25 @@ fun SettingsScreen(navController: NavController) {
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val bytes = container.appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                if (bytes == null) { status = "无法读取备份文件。"; return@launch }
-                pendingRestore = bytes
-                val result = container.backupManager.decryptAndVerify(restorePassword, bytes)
-                result.onSuccess { dataJson ->
-                    val snap = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
-                    status = "备份校验通过：${snap.children.size} 个孩子、${snap.questions.size} 道题。点“确认恢复”将完整替换本地数据。"
-                }.onFailure { status = "备份校验失败：${it.message}。原数据未动。" }
+                // 恢复入口预检（小g Review 7271709502，第 1 项）：选文件后先做
+                // 解密、解码、清单版本与节点引用预检，全过才产生候选、才可确认；
+                // 失败不留旧候选。文件读写与密钥派生在 IO 线程做。
+                val bytes = withContext(Dispatchers.IO) {
+                    container.appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                }
+                if (bytes == null) {
+                    restoreCandidate = null
+                    status = "无法读取备份文件。"
+                    return@launch
+                }
+                repo.precheckRestore(container.appContext, container.backupManager, bytes, restorePassword)
+                    .onSuccess { precheck ->
+                        restoreCandidate = precheck
+                        status = "备份预检通过：${precheck.childCount} 个孩子、${precheck.questionCount} 道题，知识树 ${precheck.treeVersion}。点“确认恢复”将完整替换本地数据。"
+                    }.onFailure {
+                        restoreCandidate = null
+                        status = "备份预检失败：${it.message}。原数据未动。"
+                    }
             }
         }
     }
@@ -310,29 +325,50 @@ fun SettingsScreen(navController: NavController) {
             Button(onClick = {
                 if (backupPassword.length < 6) { status = "备份密码至少 6 位。"; return@Button }
                 scope.launch {
-                    val snap = repo.buildBackupSnapshot()
-                    pendingBackup = container.backupManager.exportFromSnapshot(backupPassword, "math-g5-v1", snap)
+                    // 快照构建与加密（含密钥派生）在 IO 线程做；保存器在主线程调起。
+                    val bytes = withContext(Dispatchers.IO) {
+                        val snap = repo.buildBackupSnapshot()
+                        container.backupManager.exportFromSnapshot(backupPassword, "math-g5-v1", snap)
+                    }
+                    pendingBackup = bytes
                     backupSaver.launch("error-hunter-backup.ehb")
                 }
             }, Modifier.fillMaxWidth()) { Text("导出加密备份") }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(value = restorePassword, onValueChange = { restorePassword = it }, label = { Text("备份密码（恢复时输入）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            OutlinedTextField(value = restorePassword, onValueChange = {
+                restorePassword = it
+                // 改密码使已预检的候选失效（它是用旧密码验证的），清除旧候选。
+                restoreCandidate = null
+            }, label = { Text("备份密码（恢复时输入）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 visualTransformation = PasswordVisualTransformation())
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = { restorePicker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text("选择备份文件并校验") }
-            pendingRestore?.let { bytes ->
+            restoreCandidate?.let { candidate ->
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
+                    // 确认时不再解密一次：直接用已预检通过的快照恢复。
+                    // restoring 禁重复提交；成功与失败都清除候选。
+                    if (restoring) return@Button
+                    restoring = true
                     scope.launch {
-                        val result = container.backupManager.decryptAndVerify(restorePassword, bytes)
-                        result.onSuccess { dataJson ->
-                            val snap = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
-                            repo.restoreSnapshot(snap, container.appContext)
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                repo.restoreSnapshot(candidate.snapshot, container.appContext)
+                            }
+                        }.onSuccess {
                             status = "恢复完成：已完整替换本地数据。"
-                            pendingRestore = null
-                        }.onFailure { status = "恢复失败：${it.message}。原数据未动。" }
+                        }.onFailure {
+                            status = "恢复失败：${it.message}。原数据未动。"
+                        }
+                        restoreCandidate = null
+                        restoring = false
                     }
-                }, Modifier.fillMaxWidth()) { Text("确认恢复（替换本地数据）") }
+                }, enabled = !restoring, modifier = Modifier.fillMaxWidth()) { Text(if (restoring) "正在恢复…" else "确认恢复（替换本地数据）") }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    restoreCandidate = null
+                    status = "已取消恢复。"
+                }, Modifier.fillMaxWidth()) { Text("取消") }
             }
         }
 

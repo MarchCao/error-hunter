@@ -2,7 +2,9 @@ package top.haice.errorhunter.data.repository
 
 import android.content.Context
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.haice.errorhunter.ai.Analysis
@@ -481,26 +483,65 @@ class ErrorHunterRepository(private val db: AppDatabase) {
         )
 
     /**
-     * 恢复：先核验（调用方完成），确认后完整替换本地数据；失败保留原库。
-     * 修复 1（小g 裁决 7265618875）：导入时来源不明的 cleanImagePath
-     * 不可信，置空（只有 images/clean/ 下的路径保留）；原始证据保留在
-     * attempt 记录与图片文件里，不删除。
-     *
-     * 修复 2（同裁决）：导入前验证全部知识节点引用；旧格式快照缺知识树
-     * 时按其 treeVersion 从内置资产重建（稳定节点 ID）。未知节点一律
-     * 报错中止——不静默丢题、不改归类。验证发生在任何改动之前，恢复全程
-     * 在同一事务内，失败回滚，目标实例的原库与原文件保留。
+     * 恢复入口预检（小g Review 7271709502，第 1 项）：设置页选文件后、确认
+     * 前做——解密、解码、清单版本与知识节点引用全过才可确认。只读，不改动
+     * 数据库与文件；失败返回原因，调用方清除旧候选。解密与解码在 IO 线程
+     * 做（密钥派生 210,000 轮，不可占主线程）。
      */
-    suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot, context: Context) {
-        // 1. 决定恢复后知识树节点集合（只读，不改动数据库）。
-        val nodes = if (snapshot.knowledgeNodes.isNotEmpty()) {
-            snapshot.knowledgeNodes
-        } else {
-            loadBundledTreeNodes(context, snapshot.treeVersion).getOrElse {
-                throw IllegalStateException("无法重建知识树（版本 ${snapshot.treeVersion}）：${it.message}")
+    data class RestorePrecheck(
+        val snapshot: BackupManager.Snapshot,
+        val treeVersion: String,
+        val childCount: Int,
+        val questionCount: Int,
+    )
+
+    suspend fun precheckRestore(
+        context: Context,
+        backupManager: BackupManager,
+        bytes: ByteArray,
+        password: String,
+    ): Result<RestorePrecheck> = runCatching {
+        val verified = withContext(Dispatchers.IO) {
+            backupManager.decryptAndVerify(password, bytes).getOrThrow()
+        }
+        val snapshot = json.decodeFromString(BackupManager.Snapshot.serializer(), verified.dataJson)
+        // 清单版本预检：清单的 treeVersion 须是本机有内置资产的版本，否则
+        // 旧树不兼容，拒绝（不静默重建、不改归类）。
+        val manifestTreeVersion = verified.manifest.treeVersion
+        if (snapshot.knowledgeNodes.isNotEmpty()) {
+            require(snapshot.treeVersion == manifestTreeVersion) {
+                "备份清单与快照的知识树版本不一致：清单 $manifestTreeVersion，快照 ${snapshot.treeVersion}。"
             }
         }
-        // 2. 导入前验证全部知识节点引用。
+        val nodes = resolveRestoreNodes(context, snapshot, manifestTreeVersion)
+        validateNodeReferences(snapshot, nodes)
+        RestorePrecheck(snapshot, manifestTreeVersion, snapshot.children.size, snapshot.questions.size)
+    }
+
+    /**
+     * 决定恢复后知识树节点集合（只读，不改动数据库）：新格式用快照自带
+     * 节点；旧格式（节点为空）按清单的 treeVersion 从内置资产重建。
+     */
+    private fun resolveRestoreNodes(
+        context: Context,
+        snapshot: BackupManager.Snapshot,
+        manifestTreeVersion: String,
+    ): List<KnowledgeNodeEntity> =
+        if (snapshot.knowledgeNodes.isNotEmpty()) {
+            snapshot.knowledgeNodes
+        } else {
+            loadBundledTreeNodes(context, manifestTreeVersion).getOrElse {
+                throw IllegalStateException("无法重建知识树（版本 $manifestTreeVersion）：${it.message}")
+            }
+        }
+
+    /**
+     * 导入前验证全部知识节点引用；未知节点一律报错——不静默丢题、不改归类。
+     */
+    private fun validateNodeReferences(
+        snapshot: BackupManager.Snapshot,
+        nodes: List<KnowledgeNodeEntity>,
+    ) {
         val nodeIds = nodes.map { it.id }.toSet()
         val unknownQuestions = snapshot.questions.mapNotNull { it.primaryNodeId }
             .filter { it !in nodeIds }.distinct()
@@ -513,6 +554,28 @@ class ErrorHunterRepository(private val db: AppDatabase) {
                 if (unknownMappings.isNotEmpty()) append(" 教材映射：${unknownMappings.joinToString()}。")
             }
         }
+    }
+
+    /**
+     * 恢复：先核验（调用方完成），确认后完整替换本地数据；失败保留原库。
+     * 修复 1（小g 裁决 7265618875）：导入时来源不明的 cleanImagePath
+     * 不可信，置空（只有 images/clean/ 下的路径保留）；原始证据保留在
+     * attempt 记录与图片文件里，不删除。
+     *
+     * 修复 2（同裁决）：导入前验证全部知识节点引用；旧格式快照缺知识树
+     * 时按其 treeVersion 从内置资产重建（稳定节点 ID）。未知节点一律
+     * 报错中止——不静默丢题、不改归类。验证发生在任何改动之前，恢复全程
+     * 在同一事务内，失败回滚，目标实例的原库与原文件保留。
+     *
+     * 小g Review 7271709502，第 1 项：确认时不再解密一次——调用方先做
+     * precheckRestore，确认只传已验证的快照进来；此处仍保留同一验证作
+     * 为最后一道关（防调用方绕过预检直接调恢复）。
+     */
+    suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot, context: Context) {
+        // 1. 决定恢复后知识树节点集合（只读，不改动数据库）。
+        val nodes = resolveRestoreNodes(context, snapshot, snapshot.treeVersion)
+        // 2. 导入前验证全部知识节点引用。
+        validateNodeReferences(snapshot, nodes)
         // 3. 事务内完整替换。
         db.withTransaction {
             db.clearAllTables()

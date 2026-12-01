@@ -79,8 +79,14 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         return encrypt(password, zipBytes)
     }
 
-    /** 解密并核验 manifest/data hash；返回快照 JSON 字符串（调用方确认后替换本地数据）。 */
-    fun decryptAndVerify(password: String, encrypted: ByteArray): Result<String> = runCatching {
+    /** 解密核验通过的备份：清单（版本、文件 hash）+ 快照 JSON 字符串。 */
+    data class VerifiedBackup(
+        val manifest: Manifest,
+        val dataJson: String,
+    )
+
+    /** 解密并核验 manifest/data hash；返回清单与快照 JSON（调用方确认后替换本地数据）。 */
+    fun decryptAndVerify(password: String, encrypted: ByteArray): Result<VerifiedBackup> = runCatching {
         val zipBytes = decrypt(password, encrypted)
         var manifest: Manifest? = null
         var data: String? = null
@@ -105,7 +111,7 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         val expect = m.files["data.json"] ?: throw IllegalStateException("manifest 缺少 data.json hash")
         val actual = top.haice.errorhunter.domain.Hashing.sha256Hex(d.toByteArray(Charsets.UTF_8))
         require(expect == actual) { "data.json 校验失败" }
-        d
+        VerifiedBackup(m, d)
     }
 
     /**

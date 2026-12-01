@@ -90,6 +90,7 @@ dependencies {
     testImplementation(libs.sqlite.jdbc)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.espresso.intents)
     // UiDevice（系统前台返回键）：sendKeyDownUpSync 需要 INJECT_EVENTS
     // 权限、测试进程没有（run 46125330942：SecurityException）；
     // UiAutomator 经 UiAutomation 注入，不需要该权限。

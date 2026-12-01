@@ -1,5 +1,8 @@
 package top.haice.errorhunter
 
+import android.app.Activity
+import android.app.Instrumentation.ActivityResult
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,6 +11,7 @@ import android.graphics.Typeface
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -17,7 +21,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.intent.Intents
+import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.SerializationException
@@ -386,7 +395,7 @@ class MigrationCleanImageTest {
         resetAppState()
         seedChild()
         val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
-        val dataJson = container().backupManager.decryptAndVerify("correct horse", encrypted).getOrThrow()
+        val dataJson = container().backupManager.decryptAndVerify("correct horse", encrypted).getOrThrow().dataJson
         val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
         val restored = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
         repo.restoreSnapshot(restored, targetContext())
@@ -433,5 +442,273 @@ class MigrationCleanImageTest {
         assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
         assertNull("源题不在目标库里", container().repository.getQuestion(qid))
         assertTrue("源题文件未被动过", File(targetContext().filesDir, rawPath).exists())
+    }
+
+    // ---- 恢复入口（小g Review 7271709502，第 1 项）：从设置页实测 ----
+    // 系统文件选择器用 Espresso Intents 桩掉：把备份字节写进缓存目录，
+    // 经 FileProvider 给出 content:// URI，桩返回该 URI。
+    // 每例一次预检即一次 PBKDF2（210,000 轮，TCG 模拟器约 50 秒），
+    // 等待上限放 180 秒。
+
+    private fun waitForNodeLong(text: String, timeoutMs: Long = 180_000) {
+        composeRule.waitUntil(timeoutMs) {
+            try {
+                composeRule.onNodeWithText(text).assertExists()
+                true
+            } catch (e: AssertionError) {
+                false
+            }
+        }
+    }
+
+    private fun writeBackupFile(bytes: ByteArray, name: String): android.net.Uri {
+        val file = File(targetContext().cacheDir, name).apply { writeBytes(bytes) }
+        return FileProvider.getUriForFile(
+            targetContext(), "${targetContext().packageName}.fileprovider", file,
+        )
+    }
+
+    private fun stubPicker(uri: android.net.Uri) {
+        Intents.init()
+        Intents.intending(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+            .respondWith(ActivityResult(Activity.RESULT_OK, Intent().setData(uri)))
+    }
+
+    private fun openSettings() {
+        launchHome()
+        composeRule.onAllNodesWithText("我的")
+            .filter(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .onFirst().performClick()
+        waitForNode("备份 / 恢复")
+    }
+
+    private fun typeRestorePassword(password: String) {
+        composeRule.onNodeWithText("备份密码（恢复时输入）").performScrollTo().performTextInput(password)
+    }
+
+    private fun tapPickBackup() {
+        composeRule.onNodeWithText("选择备份文件并校验").performScrollTo().performClick()
+    }
+
+    private fun assertNoConfirmButton() {
+        composeRule.onNodeWithText("确认恢复（替换本地数据）").assertDoesNotExist()
+    }
+
+    /** 种子一题已确认错题 + 一次复习，导出加密备份，返回（备份字节，源题 ID）。 */
+    private fun exportSeededBackup(): Pair<ByteArray, String> = runBlocking {
+        val child = container().repository.getFirstChild()!!
+        val (qid, _) = seedDirtyQuestion(child.id)
+        assertTrue(
+            "应能提交一次复习",
+            container().repository.submitReview(qid, "APP", ReviewEngine.ReviewResult.SOLO_OK, false, false, "9", null),
+        )
+        container().backupManager.exportFromSnapshot(
+            "correct horse", "math-g5-v1", container().repository.buildBackupSnapshot(),
+        ) to qid
+    }
+
+    @Test
+    fun restoreEntryAcceptsCorrectPackageFromSettings() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        resetAppState()
+        seedChild()
+        val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val uri = writeBackupFile(encrypted, "restore-ok.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            composeRule.onNodeWithText("确认恢复（替换本地数据）").performScrollTo().performClick()
+            waitForNodeLong("恢复完成")
+            runBlocking {
+                val repo = container().repository
+                assertNull("目标实例的原数据应被替换", repo.getQuestion(otherId))
+                val restored = repo.getQuestion(sourceQid)
+                assertNotNull("源题应在恢复后存在", restored)
+                assertEquals("恢复后复习历史应保留", 1, repo.getReviewHistory(sourceQid).size)
+            }
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryRejectsWrongPasswordFromSettings() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val uri = writeBackupFile(encrypted, "restore-wrongpw.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("wrong password")
+            tapPickBackup()
+            waitForNodeLong("预检失败")
+            assertNoConfirmButton()
+            runBlocking {
+                val kept = container().repository.getQuestion(otherId)
+                assertNotNull("错密码不得改动目标数据", kept)
+                assertNull("源题不在目标库里", container().repository.getQuestion(sourceQid))
+            }
+            assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryRejectsCorruptPackageFromSettings() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        val tampered = encrypted.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val uri = writeBackupFile(tampered, "restore-corrupt.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("预检失败")
+            assertNoConfirmButton()
+            runBlocking {
+                assertNotNull("损坏包不得改动目标数据", container().repository.getQuestion(otherId))
+                assertNull("源题不在目标库里", container().repository.getQuestion(sourceQid))
+            }
+            assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryRejectsIncompatibleTreeFromSettings() {
+        // 旧格式（节点为空）+ 清单 treeVersion 为本机无内置资产的版本。
+        val (encrypted, sourceQid) = runBlocking {
+            val child = container().repository.getFirstChild()!!
+            val (qid, _) = seedDirtyQuestion(child.id)
+            val snap = container().repository.buildBackupSnapshot().copy(knowledgeNodes = emptyList())
+            container().backupManager.exportFromSnapshot("correct horse", "math-g5-v99", snap) to qid
+        }
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val uri = writeBackupFile(encrypted, "restore-badtree.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("预检失败")
+            assertNoConfirmButton()
+            runBlocking {
+                assertNotNull("不兼容旧树不得改动目标数据", container().repository.getQuestion(otherId))
+                assertNull("源题不在目标库里", container().repository.getQuestion(sourceQid))
+            }
+            assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryRejectsUnknownNodeFromSettings() {
+        val (encrypted, sourceQid) = runBlocking {
+            val child = container().repository.getFirstChild()!!
+            val (qid, _) = seedDirtyQuestion(child.id)
+            val snap = container().repository.buildBackupSnapshot()
+            val badSnap = snap.copy(
+                questions = snap.questions.map { it.copy(primaryNodeId = "M_UNKNOWN_99") },
+            )
+            container().backupManager.exportFromSnapshot("correct horse", "math-g5-v1", badSnap) to qid
+        }
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val uri = writeBackupFile(encrypted, "restore-badnode.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("预检失败")
+            assertNoConfirmButton()
+            runBlocking {
+                assertNotNull("未知节点不得改动目标数据", container().repository.getQuestion(otherId))
+                assertNull("源题不在目标库里", container().repository.getQuestion(sourceQid))
+            }
+            assertTrue("目标实例的原文件应保留", File(targetContext().filesDir, otherRawPath).exists())
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryClearsCandidateOnPasswordChange() {
+        val (encrypted, _) = exportSeededBackup()
+        val uri = writeBackupFile(encrypted, "restore-pwchange.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            composeRule.onNodeWithText("备份密码（恢复时输入）").performScrollTo()
+                .performTextClearance().performTextInput("different password")
+            assertNoConfirmButton()
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryCancelClearsCandidate() {
+        val (encrypted, _) = exportSeededBackup()
+        val uri = writeBackupFile(encrypted, "restore-cancel.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            composeRule.onNodeWithText("取消").performScrollTo().performClick()
+            assertNoConfirmButton()
+            composeRule.onNodeWithText("已取消恢复").assertIsDisplayed()
+        } finally {
+            Intents.release()
+        }
+    }
+
+    @Test
+    fun restoreEntryClearsCandidateOnFileChange() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        val tampered = encrypted.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
+        resetAppState()
+        seedChild()
+        val (otherId, _) = seedDirtyQuestion(container().repository.getFirstChild()!!.id)
+        val goodUri = writeBackupFile(encrypted, "restore-change-good.ehb")
+        val badUri = writeBackupFile(tampered, "restore-change-bad.ehb")
+        try {
+            stubPicker(goodUri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            // 换文件：重新桩一个坏包再选一次，旧候选应被清除、预检失败。
+            Intents.release()
+            stubPicker(badUri)
+            tapPickBackup()
+            waitForNodeLong("预检失败")
+            assertNoConfirmButton()
+            runBlocking {
+                assertNotNull("换文件失败不得改动目标数据", container().repository.getQuestion(otherId))
+                assertNull("源题不在目标库里", container().repository.getQuestion(sourceQid))
+            }
+        } finally {
+            runCatching { Intents.release() }
+        }
     }
 }
