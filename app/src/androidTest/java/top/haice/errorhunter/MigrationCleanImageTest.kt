@@ -475,6 +475,13 @@ class MigrationCleanImageTest {
             .respondWith(ActivityResult(Activity.RESULT_OK, Intent().setData(uri)))
     }
 
+    /** 文件选择器桩：返回取消（RESULT_CANCELED，无数据）。 */
+    private fun stubPickerCancel() {
+        Intents.init()
+        Intents.intending(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+            .respondWith(ActivityResult(Activity.RESULT_CANCELED, null))
+    }
+
     private fun openSettings(): ActivityScenario<MainActivity> {
         val scenario = launchHome()
         composeRule.onAllNodesWithText("我的")
@@ -630,6 +637,66 @@ class MigrationCleanImageTest {
             // 不清数据关闭重开，再核对一次。
             scenario.close()
             launchHome()
+            assertTargetKept(otherId, sourceQid, otherRawPath)
+        } finally {
+            Intents.release()
+        }
+    }
+
+    /**
+     * 确认状态第 1 条（小g 7312151298）：重选备份开始时，旧确认入口立即
+     * 消失；新预检通过后，新确认才出现。受控等待验证状态切换，不靠 sleep、
+     * 不点旧确认。断言顺序是关键：旧确认消失须在点重选后立即断言，
+     * 再等新预检的确认按钮出现，否则窗口测不到。
+     */
+    @Test
+    fun restoreEntryRepicksClearOldConfirmImmediately() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedTargetQuestion()
+        val uri = writeBackupFile(encrypted, "restore-repick.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            // 重选同一备份：旧确认须立即消失。
+            tapPickBackup()
+            assertNoConfirmButton()
+            // 新预检通过后，新确认才出现；旧结果没有重新点亮。
+            waitForNodeLong("确认恢复（替换本地数据）")
+            assertTargetKept(otherId, sourceQid, otherRawPath)
+        } finally {
+            Intents.release()
+        }
+    }
+
+    /**
+     * 确认状态第 2 条（小g 7312151298）：文件选择器里取消后，旧确认不得
+     * 重新点亮，目标数据原样保留。
+     */
+    @Test
+    fun restoreEntryPickerCancelClearsOldConfirm() {
+        val (encrypted, sourceQid) = exportSeededBackup()
+        resetAppState()
+        seedChild()
+        val (otherId, otherRawPath) = seedTargetQuestion()
+        val uri = writeBackupFile(encrypted, "restore-pickercancel.ehb")
+        try {
+            stubPicker(uri)
+            openSettings()
+            typeRestorePassword("correct horse")
+            tapPickBackup()
+            waitForNodeLong("确认恢复（替换本地数据）")
+            // 换成取消桩再重选：选择器返回取消，旧确认须消失且不再出现。
+            Intents.release()
+            stubPickerCancel()
+            tapPickBackup()
+            assertNoConfirmButton()
+            composeRule.waitForIdle()
+            assertNoConfirmButton()
             assertTargetKept(otherId, sourceQid, otherRawPath)
         } finally {
             Intents.release()

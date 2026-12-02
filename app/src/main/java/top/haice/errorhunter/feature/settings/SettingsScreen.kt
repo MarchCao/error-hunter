@@ -123,6 +123,10 @@ fun SettingsScreen(navController: NavController) {
                         status = "备份预检失败：${it.message}。原数据未动。"
                     }
             }
+        } else {
+            // 文件选择器里取消：旧候选已在点重选时清掉，这里再确认一次，
+            // 旧结果不得重新点亮确认（小g 7312151298 第 2 条）。
+            restoreCandidate = null
         }
     }
 
@@ -342,7 +346,12 @@ fun SettingsScreen(navController: NavController) {
             }, label = { Text("备份密码（恢复时输入）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 visualTransformation = PasswordVisualTransformation())
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { restorePicker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth()) { Text("选择备份文件并校验") }
+            OutlinedButton(onClick = {
+                // 重选备份开始时立即清旧候选：旧确认入口马上消失，不能等新预检
+                // 出结果（小g 7312151298 第 1 条）；确认状态绑定当前文件与密码。
+                restoreCandidate = null
+                restorePicker.launch(arrayOf("*/*"))
+            }, Modifier.fillMaxWidth()) { Text("选择备份文件并校验") }
             restoreCandidate?.let { candidate ->
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
