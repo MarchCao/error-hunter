@@ -52,9 +52,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
         Text("年级：五年级（首版仅支持五年级数学）")
         Text("教材：人教版（暂定候选，待家长核对后锁定）")
         Spacer(Modifier.height(8.dp))
+        Text("家长 PIN（可选）：开启儿童保护后，学生返回家长页面需要验证 PIN。留空则不开启，正常使用不受影响。")
         OutlinedTextField(
             value = pin, onValueChange = { if (it.length <= 6 && it.all { c -> c.isDigit() }) pin = it },
-            label = { Text("家长 PIN（4–6 位数字）") },
+            label = { Text("家长 PIN（4–6 位数字，可留空）") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -77,9 +78,11 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 when {
                     nickname.isBlank() -> error = "请填写孩子昵称"
                     pin != pin2 -> error = "两次输入的 PIN 不一致"
-                    !container.pinStore.setPin(pin) -> error = "PIN 须为 4–6 位数字"
+                    // V0.2：PIN 可选。留空 = 不开启儿童保护；填写则设置并开启。
+                    pin.isNotBlank() && !container.pinStore.setPin(pin) -> error = "PIN 须为 4–6 位数字"
                     else -> {
                         busy = true
+                        if (pin.isNotBlank()) container.pinStore.setPinEnabled(true)
                         scope.launch {
                             repo.createChild(nickname.trim(), 5, "PEP_PROVISIONAL")
                             repo.seedKnowledgeTree(container.appContext)

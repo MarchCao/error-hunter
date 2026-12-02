@@ -22,7 +22,7 @@ class BackupCryptoTest {
     @Test fun `export then decrypt roundtrip`() {
         val mgr = BackupManager(null)
         val encrypted = mgr.exportFromSnapshot("correct horse", "math-g5-v1", snapshot())
-        val dataJson = mgr.decryptAndVerify("correct horse", encrypted).getOrThrow()
+        val dataJson = mgr.decryptAndVerify("correct horse", encrypted).getOrThrow().dataJson
         val restored = json.decodeFromString(BackupManager.Snapshot.serializer(), dataJson)
         assertEquals(1, restored.children.size)
         assertEquals("小满", restored.children[0].nickname)

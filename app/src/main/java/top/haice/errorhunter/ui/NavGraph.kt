@@ -9,6 +9,7 @@ object Routes {
     const val DETAIL = "detail/{questionId}"
     const val STUDENT_HOME = "student_home"
     const val REVIEW = "review/{questionId}"
+    const val REVIEW_HOME = "review_home"
     const val PDF = "pdf"
     const val BATCHES = "batches"
     const val BATCH_DETAIL = "batch/{batchId}"

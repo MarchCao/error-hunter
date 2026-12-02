@@ -119,8 +119,10 @@ class PdfExporter(private val context: Context) {
             val minSpace = if (q.stemText.length > 80) 120 else 60
             if (y + minSpace > pageHeight - margin) newPage()
             drawText("第 ${q.displayNo} 题　${q.stemText}", textPaint)
-            // 干净题图（学生版与家长版均可使用干净题图；原始错误图永不输出）
-            q.cleanImagePath?.let { rel ->
+            // 干净题图（学生版与家长版均可使用干净题图；原始错误图永不输出）。
+            // 只读来源已确认的净题图（小g 裁决 7265618875）：历史字段有值
+            // 不等于可信，来源不明的旧值不展示。
+            q.cleanImagePath?.takeIf { isVerifiedCleanImagePath(it) }?.let { rel ->
                 val file = File(context.filesDir, rel)
                 if (file.exists()) {
                     val bmp = BitmapFactory.decodeFile(file.absolutePath)

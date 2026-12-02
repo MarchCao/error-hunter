@@ -2,7 +2,9 @@ package top.haice.errorhunter.data.repository
 
 import android.content.Context
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import top.haice.errorhunter.ai.Analysis
@@ -20,6 +22,7 @@ import top.haice.errorhunter.domain.Hashing
 import top.haice.errorhunter.domain.KnowledgeTreeValidator
 import top.haice.errorhunter.domain.ReviewEngine
 import top.haice.errorhunter.platform.BackupManager
+import top.haice.errorhunter.platform.isVerifiedCleanImagePath
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -58,6 +61,57 @@ class ErrorHunterRepository(private val db: AppDatabase) {
         db.knowledgeNodeDao().getByVersion(version).filter { it.isLeaf }
     suspend fun getNode(id: String): KnowledgeNodeEntity? = db.knowledgeNodeDao().getById(id)
 
+    // ---------- 分析结果持久化（V0.2：替代 AppContainer.lastAnalysis） ----------
+    /** 分析成功后立即落库（与草稿状态更新同一次调用链内完成，进程重启可恢复）。 */
+    suspend fun saveAnalysisResult(
+        questionId: String, analysis: Analysis, source: String, model: String, requestId: String,
+    ) {
+        db.analysisResultDao().insert(
+            top.haice.errorhunter.data.local.AnalysisResultEntity(
+                questionId, json.encodeToString(analysis), source, model, requestId, System.currentTimeMillis(),
+            ),
+        )
+        setQuestionSource(questionId, source)
+    }
+
+    suspend fun getAnalysisResult(questionId: String): Analysis? {
+        val row = db.analysisResultDao().getByQuestion(questionId) ?: return null
+        return runCatching { json.decodeFromString(Analysis.serializer(), row.analysisJson) }.getOrNull()
+    }
+
+    suspend fun getAnalysisSource(questionId: String): String? =
+        db.analysisResultDao().getByQuestion(questionId)?.source
+
+    suspend fun setQuestionSource(questionId: String, source: String) {
+        val q = db.questionDao().getById(questionId) ?: return
+        db.questionDao().update(q.copy(source = source, updatedAt = System.currentTimeMillis()))
+    }
+
+    /** 模拟错题隔离：列出该孩子全部模拟来源的错题（列表打标、重新分析、清理都用它）。 */
+    suspend fun getMockQuestions(childId: String): List<QuestionEntity> =
+        db.questionDao().getMockByChild(childId)
+
+    /**
+     * 清理模拟数据：删除模拟来源的全部错题（级联清 attempt/summary/review/analysis_result），
+     * 并返回涉及的图片相对路径，调用方负责删文件。真实/手动数据不受影响。
+     */
+    suspend fun deleteMockQuestions(childId: String): List<String> {
+        val mocks = getMockQuestions(childId)
+        val paths = mutableListOf<String>()
+        db.withTransaction {
+            for (q in mocks) {
+                getAttempts(q.id).forEach { attempt ->
+                    runCatching {
+                        json.decodeFromString<List<String>>(attempt.originalImagePathsJson)
+                    }.getOrNull()?.let { paths += it }
+                }
+                q.cleanImagePath?.let { paths += it }
+                db.questionDao().deleteById(q.id)
+            }
+        }
+        return paths.distinct()
+    }
+
     // ---------- 错题 ----------
     fun observeQuestions(childId: String): Flow<List<QuestionEntity>> = db.questionDao().observeByChild(childId)
     fun observeConfirmed(childId: String): Flow<List<QuestionEntity>> = db.questionDao().observeConfirmedByChild(childId)
@@ -70,11 +124,12 @@ class ErrorHunterRepository(private val db: AppDatabase) {
     /** display_no 孩子内唯一不复用：取当前最大值 +1。 */
     suspend fun nextDisplayNo(childId: String): Int = db.questionDao().maxDisplayNo(childId) + 1
 
-    /** 手工创建草稿（DRAFT，无网可用）。 */
+    /** 手工创建草稿（DRAFT，无网可用）。source：manual=手动 / mock=模拟分析 / real=真实分析。 */
     suspend fun createDraft(
         childId: String, stemText: String, answerType: String, correctAnswer: String?,
         primaryNodeId: String?, imagePaths: List<String>, imageHashes: List<String>,
         originalAnswer: String?, originalWork: String?,
+        source: String = "manual",
     ): QuestionEntity {
         val now = System.currentTimeMillis()
         val question = QuestionEntity(
@@ -82,8 +137,9 @@ class ErrorHunterRepository(private val db: AppDatabase) {
             subjectId = "math", grade = 5, curriculumId = "PEP_PROVISIONAL",
             primaryNodeId = primaryNodeId, stemText = stemText, answerType = answerType,
             correctAnswer = correctAnswer, solutionStepsJson = "[]", needsCleanImage = false,
-            cleanImagePath = imagePaths.firstOrNull(), textHash = Hashing.stemHash(stemText),
-            status = "DRAFT", createdAt = now, updatedAt = now, revision = 1, archivedAt = null,
+            // V0.2 修正：干净题图必须由家长显式保存（“设为干净题图”），不得默认等于原始作答图。
+            cleanImagePath = null, textHash = Hashing.stemHash(stemText),
+            status = "DRAFT", source = source, createdAt = now, updatedAt = now, revision = 1, archivedAt = null,
         )
         db.withTransaction {
             db.questionDao().insert(question)
@@ -403,31 +459,134 @@ class ErrorHunterRepository(private val db: AppDatabase) {
     }
 
     suspend fun recordUsage(requestId: String, model: String, status: String, inputTokens: Int?, outputTokens: Int?, cost: Double?) {
+        val source = if (model.startsWith("mock-")) "mock" else "real"
         db.analysisUsageDao().insert(
-            top.haice.errorhunter.data.local.AnalysisUsageEntity(requestId, System.currentTimeMillis(), model, status, inputTokens, outputTokens, cost),
+            top.haice.errorhunter.data.local.AnalysisUsageEntity(requestId, System.currentTimeMillis(), model, status, inputTokens, outputTokens, cost, source),
         )
     }
 
     // ---------- 备份快照 ----------
     suspend fun buildBackupSnapshot(): BackupManager.Snapshot =
         BackupManager.Snapshot(
-            db.childDao().getAll(),
-            db.questionDao().getAll(),
-            db.questionAttemptDao().getAll(),
-            db.errorSummaryDao().getAll(),
-            db.reviewStateDao().getAll(),
-            db.reviewHistoryDao().getAll(),
-            db.textbookDao().getAll(),
-            db.textbookChapterDao().getAll(),
-            db.textbookMappingDao().getAll(),
+            children = db.childDao().getAll(),
+            questions = db.questionDao().getAll(),
+            attempts = db.questionAttemptDao().getAll(),
+            errorSummaries = db.errorSummaryDao().getAll(),
+            reviewStates = db.reviewStateDao().getAll(),
+            reviewHistory = db.reviewHistoryDao().getAll(),
+            textbooks = db.textbookDao().getAll(),
+            textbookChapters = db.textbookChapterDao().getAll(),
+            textbookMappings = db.textbookMappingDao().getAll(),
+            // 修复 2：快照自带知识节点（恢复时不再依赖目标库残留的知识树）。
+            knowledgeNodes = db.knowledgeNodeDao().getByVersion("math-g5-v1"),
+            treeVersion = "math-g5-v1",
         )
 
-    /** 恢复：先核验（调用方完成），确认后完整替换本地数据；失败保留原库。 */
-    suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot) {
+    /**
+     * 恢复入口预检（小g Review 7271709502，第 1 项）：设置页选文件后、确认
+     * 前做——解密、解码、清单版本与知识节点引用全过才可确认。只读，不改动
+     * 数据库与文件；失败返回原因，调用方清除旧候选。解密与解码在 IO 线程
+     * 做（密钥派生 210,000 轮，不可占主线程）。
+     */
+    data class RestorePrecheck(
+        val snapshot: BackupManager.Snapshot,
+        val treeVersion: String,
+        val childCount: Int,
+        val questionCount: Int,
+    )
+
+    suspend fun precheckRestore(
+        context: Context,
+        backupManager: BackupManager,
+        bytes: ByteArray,
+        password: String,
+    ): Result<RestorePrecheck> = runCatching {
+        val verified = withContext(Dispatchers.IO) {
+            backupManager.decryptAndVerify(password, bytes).getOrThrow()
+        }
+        val snapshot = json.decodeFromString(BackupManager.Snapshot.serializer(), verified.dataJson)
+        // 清单版本预检：清单的 treeVersion 须是本机有内置资产的版本，否则
+        // 旧树不兼容，拒绝（不静默重建、不改归类）。
+        val manifestTreeVersion = verified.manifest.treeVersion
+        if (snapshot.knowledgeNodes.isNotEmpty()) {
+            require(snapshot.treeVersion == manifestTreeVersion) {
+                "备份清单与快照的知识树版本不一致：清单 $manifestTreeVersion，快照 ${snapshot.treeVersion}。"
+            }
+        }
+        val nodes = resolveRestoreNodes(context, snapshot, manifestTreeVersion)
+        validateNodeReferences(snapshot, nodes)
+        RestorePrecheck(snapshot, manifestTreeVersion, snapshot.children.size, snapshot.questions.size)
+    }
+
+    /**
+     * 决定恢复后知识树节点集合（只读，不改动数据库）：新格式用快照自带
+     * 节点；旧格式（节点为空）按清单的 treeVersion 从内置资产重建。
+     */
+    private fun resolveRestoreNodes(
+        context: Context,
+        snapshot: BackupManager.Snapshot,
+        manifestTreeVersion: String,
+    ): List<KnowledgeNodeEntity> =
+        if (snapshot.knowledgeNodes.isNotEmpty()) {
+            snapshot.knowledgeNodes
+        } else {
+            loadBundledTreeNodes(context, manifestTreeVersion).getOrElse {
+                throw IllegalStateException("无法重建知识树（版本 $manifestTreeVersion）：${it.message}")
+            }
+        }
+
+    /**
+     * 导入前验证全部知识节点引用；未知节点一律报错——不静默丢题、不改归类。
+     */
+    private fun validateNodeReferences(
+        snapshot: BackupManager.Snapshot,
+        nodes: List<KnowledgeNodeEntity>,
+    ) {
+        val nodeIds = nodes.map { it.id }.toSet()
+        val unknownQuestions = snapshot.questions.mapNotNull { it.primaryNodeId }
+            .filter { it !in nodeIds }.distinct()
+        val unknownMappings = snapshot.textbookMappings.mapNotNull { it.knowledgeNodeId }
+            .filter { it !in nodeIds }.distinct()
+        require(unknownQuestions.isEmpty() && unknownMappings.isEmpty()) {
+            buildString {
+                append("备份引用了未知知识节点，恢复已中止，原数据未动。")
+                if (unknownQuestions.isNotEmpty()) append(" 题目：${unknownQuestions.joinToString()}。")
+                if (unknownMappings.isNotEmpty()) append(" 教材映射：${unknownMappings.joinToString()}。")
+            }
+        }
+    }
+
+    /**
+     * 恢复：先核验（调用方完成），确认后完整替换本地数据；失败保留原库。
+     * 修复 1（小g 裁决 7265618875）：导入时来源不明的 cleanImagePath
+     * 不可信，置空（只有 images/clean/ 下的路径保留）；原始证据保留在
+     * attempt 记录与图片文件里，不删除。
+     *
+     * 修复 2（同裁决）：导入前验证全部知识节点引用；旧格式快照缺知识树
+     * 时按其 treeVersion 从内置资产重建（稳定节点 ID）。未知节点一律
+     * 报错中止——不静默丢题、不改归类。验证发生在任何改动之前，恢复全程
+     * 在同一事务内，失败回滚，目标实例的原库与原文件保留。
+     *
+     * 小g Review 7271709502，第 1 项：确认时不再解密一次——调用方先做
+     * precheckRestore，确认只传已验证的快照进来；此处仍保留同一验证作
+     * 为最后一道关（防调用方绕过预检直接调恢复）。
+     */
+    suspend fun restoreSnapshot(snapshot: BackupManager.Snapshot, context: Context) {
+        // 1. 决定恢复后知识树节点集合（只读，不改动数据库）。
+        val nodes = resolveRestoreNodes(context, snapshot, snapshot.treeVersion)
+        // 2. 导入前验证全部知识节点引用。
+        validateNodeReferences(snapshot, nodes)
+        // 3. 事务内完整替换。
         db.withTransaction {
             db.clearAllTables()
+            db.knowledgeNodeDao().insertAll(nodes)
             snapshot.children.forEach { db.childDao().insert(it) }
-            snapshot.questions.forEach { db.questionDao().insert(it) }
+            snapshot.questions.forEach { q ->
+                db.questionDao().insert(
+                    if (isVerifiedCleanImagePath(q.cleanImagePath)) q
+                    else q.copy(cleanImagePath = null),
+                )
+            }
             snapshot.attempts.forEach { db.questionAttemptDao().insert(it) }
             snapshot.errorSummaries.forEach { db.errorSummaryDao().insert(it) }
             snapshot.reviewStates.forEach { db.reviewStateDao().insert(it) }
@@ -437,4 +596,29 @@ class ErrorHunterRepository(private val db: AppDatabase) {
             snapshot.textbookMappings.forEach { db.textbookMappingDao().insert(it) }
         }
     }
+
+    /**
+     * 按版本从内置资产加载知识树节点（与 seedKnowledgeTree 同一映射），
+     * 只读、不写库，供旧格式备份恢复时重建知识树。
+     */
+    private fun loadBundledTreeNodes(context: Context, treeVersion: String): Result<List<KnowledgeNodeEntity>> =
+        runCatching {
+            val assetPath = when (treeVersion) {
+                "math-g5-v1" -> "knowledge/math_grade5.json"
+                else -> throw IllegalStateException("无内置知识树资产：$treeVersion")
+            }
+            val text = context.assets.open(assetPath).bufferedReader().readText()
+            val tree = KnowledgeTreeValidator.parse(text)
+            require(tree.version == treeVersion) {
+                "内置知识树版本不符：期望 $treeVersion，实际 ${tree.version}"
+            }
+            val errors = KnowledgeTreeValidator.validate(tree.nodes)
+            require(errors.isEmpty()) { errors.joinToString("; ") { it.message } }
+            tree.nodes.map {
+                KnowledgeNodeEntity(
+                    it.id, it.parentId, "math", 5, tree.curriculumId,
+                    it.term, it.name, it.orderNo, it.isLeaf, tree.version, true,
+                )
+            }
+        }
 }

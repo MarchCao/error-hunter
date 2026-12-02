@@ -17,11 +17,12 @@ import androidx.room.RoomDatabase
         PrintBatchEntity::class,
         PrintBatchItemEntity::class,
         AnalysisUsageEntity::class,
+        AnalysisResultEntity::class,
         TextbookEntity::class,
         TextbookChapterEntity::class,
         TextbookMappingEntity::class,
     ],
-    version = 1,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun printBatchDao(): PrintBatchDao
     abstract fun printBatchItemDao(): PrintBatchItemDao
     abstract fun analysisUsageDao(): AnalysisUsageDao
+    abstract fun analysisResultDao(): AnalysisResultDao
     abstract fun textbookDao(): TextbookDao
     abstract fun textbookChapterDao(): TextbookChapterDao
     abstract fun textbookMappingDao(): TextbookMappingDao
@@ -42,7 +44,8 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "error-hunter.db")
-                // 设计书 §6：禁止正式版 destructive migration；v1 尚无已发布库，升级须走 Migration。
+                // 设计书 §6 + V0.2 约束：禁止正式版 destructive migration；升级须走 Migration。
+                .addMigrations(Migrations.MIGRATION_1_2, Migrations.MIGRATION_2_3)
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
     }

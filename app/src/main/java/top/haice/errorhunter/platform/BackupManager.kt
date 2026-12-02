@@ -48,6 +48,13 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         val textbooks: List<top.haice.errorhunter.data.local.TextbookEntity> = emptyList(),
         val textbookChapters: List<top.haice.errorhunter.data.local.TextbookChapterEntity> = emptyList(),
         val textbookMappings: List<top.haice.errorhunter.data.local.TextbookMappingEntity> = emptyList(),
+        /**
+         * 修复 2（小g 裁决 7265618875）：快照自带知识节点。旧格式备份没有这
+         * 两个字段（解码时取默认值：节点为空、版本 math-g5-v1），恢复时按
+         * treeVersion 从内置资产重建知识树，再验证引用。
+         */
+        val knowledgeNodes: List<top.haice.errorhunter.data.local.KnowledgeNodeEntity> = emptyList(),
+        val treeVersion: String = "math-g5-v1",
     )
 
     fun exportFromSnapshot(password: String, treeVersion: String, snapshot: Snapshot): ByteArray {
@@ -72,8 +79,14 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         return encrypt(password, zipBytes)
     }
 
-    /** 解密并核验 manifest/data hash；返回快照 JSON 字符串（调用方确认后替换本地数据）。 */
-    fun decryptAndVerify(password: String, encrypted: ByteArray): Result<String> = runCatching {
+    /** 解密核验通过的备份：清单（版本、文件 hash）+ 快照 JSON 字符串。 */
+    data class VerifiedBackup(
+        val manifest: Manifest,
+        val dataJson: String,
+    )
+
+    /** 解密并核验 manifest/data hash；返回清单与快照 JSON（调用方确认后替换本地数据）。 */
+    fun decryptAndVerify(password: String, encrypted: ByteArray): Result<VerifiedBackup> = runCatching {
         val zipBytes = decrypt(password, encrypted)
         var manifest: Manifest? = null
         var data: String? = null
@@ -98,12 +111,25 @@ class BackupManager(@Suppress("UNUSED_PARAMETER") context: Context?) {
         val expect = m.files["data.json"] ?: throw IllegalStateException("manifest 缺少 data.json hash")
         val actual = top.haice.errorhunter.domain.Hashing.sha256Hex(d.toByteArray(Charsets.UTF_8))
         require(expect == actual) { "data.json 校验失败" }
-        d
+        VerifiedBackup(m, d)
     }
 
+    /**
+     * 修复 3（小g 裁决 7265618875）：API 24/25 没有 PBKDF2 SecretKeyFactory
+     * （API 26 才引入），直接调会抛 NoSuchAlgorithmException，备份导出与
+     * 导入在 Android 7 上即失败。先试平台实现，缺失时复用 PinStore 的
+     * Mac 手算 PBKDF2-HmacSHA256（同一算法、同一参数：210,000 轮、256 位，
+     * 输出逐字节一致，见 BackupKeyTest）。备份格式（MAGIC+salt+nonce+GCM）
+     * 与参数不变，旧格式包仍可解密。
+     */
     private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
-        val spec = PBEKeySpec(password.toCharArray(), salt, 210_000, 256)
-        return SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
+        val bytes = try {
+            val spec = PBEKeySpec(password.toCharArray(), salt, 210_000, 256)
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } catch (e: java.security.NoSuchAlgorithmException) {
+            pbkdf2Sha256Manual(password.toCharArray(), salt, 210_000, 32)
+        }
+        return SecretKeySpec(bytes, "AES")
     }
 
     /** 格式：MAGIC(4) + salt(16) + nonce(12) + ciphertext(GCM tag 128bit)。 */

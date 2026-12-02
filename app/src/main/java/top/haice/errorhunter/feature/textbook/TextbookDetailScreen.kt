@@ -84,15 +84,20 @@ fun TextbookDetailScreen(navController: NavController, textbookId: String) {
         Spacer(Modifier.height(8.dp))
         Button(onClick = { navController.navigate(Routes.textbookReader(b.id)) }, Modifier.fillMaxWidth()) { Text("打开阅读") }
         Spacer(Modifier.height(16.dp))
-        Text("AI 目录识别（模拟模式）")
-        Text("M1 为 Mock：返回示例目录候选，须家长逐条确认后才入库。真实接口在 M2 接通。")
+        Text("AI 目录识别")
+        Text(
+            if (container.aiSettings.isMockEnabled()) "测试模式已开启：识别返回示例目录候选，须家长逐条确认后才入库。"
+            else "未配置 AI 服务：目录识别需真实千问代理（在「我的 → AI 设置」配置后可用）；现在可直接在下方手动添加章节。",
+            modifier = Modifier.padding(top = 4.dp),
+        )
         OutlinedButton(
-            enabled = !tocBusy,
+            enabled = !tocBusy && container.aiSettings.isMockEnabled(),
             onClick = {
                 tocBusy = true
                 scope.launch {
                     val req = TocRequest(UUID.randomUUID().toString(), textbookTitle = b.title,
                         pageCount = b.pageCount, images = emptyList(), pageNumbers = emptyList())
+                    // V0.2：Mock 目录识别只在显式测试开关开启时可用；正式版本禁止静默 Mock。
                     val result = container.mockTocRecognizer.recognize(req)
                     result.onSuccess { resp ->
                         val leaves = repo.getLeafNodes("math-g5-v1").map { it.id }.toSet()
@@ -115,7 +120,7 @@ fun TextbookDetailScreen(navController: NavController, textbookId: String) {
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (tocBusy) "识别中…" else "识别目录（Mock）") }
+        ) { Text(if (tocBusy) "识别中…" else "识别目录（测试模式）") }
         Spacer(Modifier.height(16.dp))
         Text("章节（${chapters.size}）：未映射章节显示“未映射”，不阻塞阅读。")
         chapters.forEach { c ->

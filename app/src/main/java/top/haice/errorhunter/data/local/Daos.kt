@@ -76,11 +76,26 @@ interface QuestionDao {
     @Query("SELECT * FROM question WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<QuestionEntity>
 
+    @Query("SELECT * FROM question WHERE childId = :childId AND source = 'mock' AND archivedAt IS NULL ORDER BY displayNo DESC")
+    suspend fun getMockByChild(childId: String): List<QuestionEntity>
+
     @Query("SELECT * FROM question")
     suspend fun getAll(): List<QuestionEntity>
 
     @Query("DELETE FROM question WHERE id = :id")
     suspend fun deleteById(id: String)
+}
+
+@Dao
+interface AnalysisResultDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(result: AnalysisResultEntity)
+
+    @Query("SELECT * FROM analysis_result WHERE questionId = :questionId")
+    suspend fun getByQuestion(questionId: String): AnalysisResultEntity?
+
+    @Query("DELETE FROM analysis_result WHERE questionId = :questionId")
+    suspend fun deleteByQuestion(questionId: String)
 }
 
 @Dao
